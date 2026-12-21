@@ -106,3 +106,8 @@ Existing features: `features/eg-com-run-project.feature`, `features/eg-ui-run-pr
 | `tests/scripts.spec.ts` (100 lines) | C | N/A — meta/guard (min-executed / try-simulator scripts) | features/framework-compliance.feature (D1) | Convert to compliance feature (D1); note min-executed gate itself is re-based in Phase 2b |
 
 Notes: test counts were extracted statically; specs that generate cases dynamically report 0 extracted `test()` calls and are flagged in their row. No spec has been converted yet — this table is the Phase 0 deliverable and the checklist for this repo's conversion phase.
+
+## Phase 4 (2026-12-21) — family close-out (this repo)
+
+- **CI audit gate**: the manual `audit` job now runs `automation-framework-audit --out audit-reports --fail-on high ${AUDIT_RUN_GATES:+--run}` (this repo had no stale CI spec comments to fix). Run locally with the new flag: **exit 0 — 0 critical, 0 high, 5 medium, 4 low, 1 info**.
+- **generatedTest check**: no `tests/support/generatedTest.ts` file exists in this repo and no `generatedTest` reference was found in `src/`, `tests/` or `features/` — nothing to clean.
