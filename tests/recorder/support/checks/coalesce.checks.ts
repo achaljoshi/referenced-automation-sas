@@ -1,6 +1,9 @@
-import { expect, test } from '@playwright/test';
-import { coalesce, validateRecording, type RawEvent, type RecordedEvent } from '../../src/recorder';
-import { activated, click, closed, invoke, key, opened, raw, step, target, typed } from './support/events';
+import { expect } from '@playwright/test';
+import { createCheckTest } from './registry';
+
+const test = createCheckTest('coalesce');
+import { coalesce, validateRecording, type RawEvent, type RecordedEvent } from '../../../../src/recorder';
+import { activated, click, closed, invoke, key, opened, raw, step, target, typed } from '../events';
 
 const W = 'Log On';
 const user = target(W, step.edit('User ID:', { automationId: 'userIdField' }));

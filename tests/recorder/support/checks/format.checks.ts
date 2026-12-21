@@ -1,4 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { createCheckTest } from './registry';
+
+const test = createCheckTest('format');
 import {
   COMMIT_VALUES,
   EVENT_FIELDS,
@@ -12,9 +15,9 @@ import {
   serializeRecording,
   validateRecording,
   type Recording,
-} from '../../src/recorder';
-import { activated, click, closed, key, opened, raw, step, target, typed } from './support/events';
-import { validateAgainstSchema } from './support/schema';
+} from '../../../../src/recorder';
+import { activated, click, closed, key, opened, raw, step, target, typed } from '../events';
+import { validateAgainstSchema } from '../schema';
 
 const win = 'Log On';
 const okButton = target(win, step.button('OK'));

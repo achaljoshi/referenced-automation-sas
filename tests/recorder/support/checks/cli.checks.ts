@@ -1,12 +1,15 @@
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { expect, test } from '@playwright/test';
-import { runConvertCli, runImportCli, runRecordCli, startFakeDesktopForTests } from './support/cli';
-import { builtCli } from './support/built';
-import { repoRoot } from './support/examples';
-import { tempDir } from '../core/support';
-import { withEnv } from '../desktop/support';
+import { expect } from '@playwright/test';
+import { createCheckTest } from './registry';
+
+const test = createCheckTest('cli');
+import { runConvertCli, runImportCli, runRecordCli, startFakeDesktopForTests } from '../cli';
+import { builtCli } from '../built';
+import { repoRoot } from '../examples';
+import { tempDir } from '../../../core/support';
+import { withEnv } from '../../../desktop/support';
 
 const eg = path.join(repoRoot, 'examples', 'eg_run_project.sasrec.json');
 const smc = path.join(repoRoot, 'examples', 'smc_create_user.sasrec.json');
@@ -17,7 +20,7 @@ test.describe('sas-desktop-to-playwright', () => {
   test('--help prints the usage; no arguments, an unknown option, a missing file and a bad value are usage errors (exit 2) that say so', () => {
     const help = runConvertCli(['--help']);
     expect(help.code).toBe(0);
-    expect(help.out).toContain('sas-desktop-to-playwright - turn a recording of SAS Management Console / SAS Enterprise Guide into a Playwright test');
+    expect(help.out).toContain('sas-desktop-to-playwright - turn a recording of SAS Management Console / SAS Enterprise Guide into a Gherkin feature');
     for (const flag of ['--out', '--test-import', '--desktop-import', '--tag', '--name', '--inline', '--page-objects', '--data', '--expect-text', '--expect-window', '--fixture', '--allow-no-assertion', '--strict']) expect(help.out, flag).toContain(flag);
     expect(help.out).toContain('node dist/recorder/cli/record.js');
     expect(help.out).toContain('npx sas-desktop-record');
@@ -27,41 +30,42 @@ test.describe('sas-desktop-to-playwright', () => {
     expect(runConvertCli([eg, '--fixture', 'maybe'])).toMatchObject({ code: 2, err: expect.stringContaining('--fixture must be auto, app or loggedOn') });
     expect(runConvertCli([eg, '--expect-window', '('])).toMatchObject({ code: 2, err: expect.stringContaining('--expect-window must be a regular expression') });
     expect(runConvertCli([eg, '--out'])).toMatchObject({ code: 2, err: expect.stringContaining('--out needs a value') });
-    expect(runConvertCli([eg, '--data', '--inline'])).toMatchObject({ code: 2, err: expect.stringContaining('--data cannot be combined with --inline') });
+    expect(runConvertCli([eg, '--data', '--inline', '--out', tempDir()]).code).toBe(0); // --data and --inline combine now: a feature has one shape
   });
 
-  test('converts a recording into <out>/<name>.spec.ts and says what it did; what the file reads is listed; the password is nowhere', () => {
+  test('converts a recording into <out>/<name>.feature and says what it did; what the file reads is listed; the password is nowhere', () => {
     const out = tempDir();
     const result = runConvertCli([eg, '--out', out, '--expect-text', 'PROCEDURE MEANS']);
     expect(result.code).toBe(0);
-    const specFile = path.join(out, 'eg_run_project.spec.ts');
+    const specFile = path.join(out, 'eg_run_project.feature');
     expect(fs.existsSync(specFile)).toBe(true);
     const spec = fs.readFileSync(specFile, 'utf8');
-    expect(spec).toContain("test('recorded: eg_run_project @sas-desktop'");
-    expect(spec).toContain('from examples/eg_run_project.sasrec.json'.replace('from ', 'Converted from '));
+    expect(spec).toContain('Feature: Recorded: eg_run_project');
+    expect(spec).toContain('Converted from examples/eg_run_project.sasrec.json');
     expect(result.out).toContain(`${path.relative(process.cwd(), eg)}  ->  ${specFile}`);
     expect(result.out).toContain('reads from the environment: SAS_EG_PROFILE, SAS_USER, SAS_PASSWORD');
     expect(result.out).toContain('session fixture: egApp (the recording contains the logon; it runs once and is never retried)');
-    expect(result.out).toContain('event 2: the "Tip of the Day" dialog is handled by a handler registered at the top of the test');
+    expect(result.out).toContain('event 2: the "Tip of the Day" dialog is closed whenever it appears (a Given step at the top of the scenario)');
     expect(result.out).not.toContain('no assertion');
     expect(fs.readFileSync(eg, 'utf8')).not.toContain('Orion123');
     expect(result.out + result.err + spec).not.toContain('Orion123');
   });
 
-  test('--out may name a .ts file; --page-objects writes pages/ next to it; --data writes the CSV and says how many columns; the options are passed on', () => {
+  test('--out may name a .feature file; --page-objects and the import options are accepted and ignored; --data puts the Examples in the feature and says how many columns', () => {
     const dir = tempDir();
-    const file = path.join(dir, 'nested', 'flow.spec.ts');
+    const file = path.join(dir, 'nested', 'flow.feature');
     const result = runConvertCli([eg, '--out', file, '--page-objects', '--data', '--expect-window', 'Sales', '--tag', '@nightly', '--test-import', './support/sasTest', '--desktop-import', '../src/desktop', '--name', 'flow']);
     expect(result.code).toBe(0);
     expect(fs.existsSync(file)).toBe(true);
-    expect(fs.existsSync(path.join(dir, 'nested', 'pages', 'FlowPages.ts'))).toBe(true);
-    expect(fs.readFileSync(path.join(dir, 'nested', 'flow.data.csv'), 'utf8')).toMatch(/^fileNameField,mainFlowListItem\r?\nC:\\Projects\\Sales\.egp,Summary/);
-    expect(result.out).toMatch(/pages: .*FlowPages\.ts \(4 class\(es\): MainPage, SelectProfilePage, SasLogonPage, OpenPage\)/);
-    expect(result.out).toMatch(/data: .*flow\.data\.csv \(2 column\(s\); add a row per case\)/);
-    const spec = fs.readFileSync(file, 'utf8');
-    expect(spec).toContain("from './support/sasTest'");
-    expect(spec).toContain('@nightly');
-    expect(fs.readFileSync(path.join(dir, 'nested', 'pages', 'FlowPages.ts'), 'utf8')).toContain("from '../../../src/desktop'".replace('../../../', '../../'));
+    expect(fs.existsSync(path.join(dir, 'nested', 'pages'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, 'nested', 'flow.data.csv'))).toBe(false);
+    expect(result.out).toMatch(/data:  a Scenario Outline with 2 column\(s\) \(fileName, mainFlowItem\); add an Examples row per case/);
+    const feature = fs.readFileSync(file, 'utf8');
+    expect(feature).toContain('@nightly');
+    expect(feature).toContain('Scenario Outline: Recorded flow');
+    expect(feature).toContain('| fileName | mainFlowItem |');
+    expect(feature).toContain('| C:\\\\Projects\\\\Sales.egp | Summary |');
+    expect(feature).not.toContain('import');
   });
 
   test('a folder converts every .sasrec.json in it; --name needs a single recording', () => {
@@ -71,8 +75,8 @@ test.describe('sas-desktop-to-playwright', () => {
     fs.writeFileSync(path.join(input, 'notes.txt'), 'not a recording');
     const out = tempDir();
     expect(runConvertCli([input, '--out', out, '--expect-text', 'x']).code).toBe(0);
-    expect(fs.readdirSync(out).sort()).toEqual(['a.spec.ts', 'b.spec.ts']);
-    expect(runConvertCli([input, '--name', 'x'])).toMatchObject({ code: 2, err: expect.stringContaining('--name names one test') });
+    expect(fs.readdirSync(out).sort()).toEqual(['a.feature', 'b.feature']);
+    expect(runConvertCli([input, '--name', 'x'])).toMatchObject({ code: 2, err: expect.stringContaining('--name names one feature') });
     expect(runConvertCli([tempDir()])).toMatchObject({ code: 2, err: expect.stringContaining('no .sasrec.json files') });
   });
 
@@ -103,7 +107,7 @@ test.describe('sas-desktop-to-playwright', () => {
     expect(runConvertCli([eg, '--out', out, '--strict', '--expect-text', 'NOTE: ']).code).toBe(0);
     const noAssertion = runConvertCli([eg, '--out', out]);
     expect(noAssertion.code).toBe(0);
-    expect(noAssertion.out).toContain('no assertion: the test fails until you add one (use --expect-text or --expect-window to generate it)');
+    expect(noAssertion.out).toContain('no assertion: the feature carries a TODO until you add one (use --expect-text or --expect-window to generate it)');
     expect(runConvertCli([eg, '--out', out, '--allow-no-assertion']).out).toContain('no assertion: add one (TODO in the file)');
     // a recording with a control known only by a screen position
     const blind = JSON.parse(fs.readFileSync(eg, 'utf8'));
@@ -120,8 +124,8 @@ test.describe('sas-desktop-to-playwright', () => {
     const out = tempDir();
     const ok = spawnSync(process.execPath, [builtCli('convert'), eg, '--out', out, '--expect-text', 'NOTE: ', '--strict'], { encoding: 'utf8', env: { ...process.env, LOG_TO_FILE: 'false' } });
     expect(ok.status).toBe(0);
-    expect(ok.stdout).toContain('eg_run_project.spec.ts');
-    expect(fs.existsSync(path.join(out, 'eg_run_project.spec.ts'))).toBe(true);
+    expect(ok.stdout).toContain('eg_run_project.feature');
+    expect(fs.existsSync(path.join(out, 'eg_run_project.feature'))).toBe(true);
     const strict = spawnSync(process.execPath, [builtCli('convert'), eg, '--out', out, '--strict'], { encoding: 'utf8', env: { ...process.env, LOG_TO_FILE: 'false' } });
     expect(strict.status).toBe(1);
     expect(strict.stderr).toContain('--strict');
@@ -133,7 +137,7 @@ test.describe('sas-eg-import-script', () => {
   test('--help; usage errors; converts a .vbs and a .ps1; --strict', () => {
     const help = runImportCli(['-h']);
     expect(help.code).toBe(0);
-    expect(help.out).toContain('sas-eg-import-script - turn the script of File > Schedule Project into a test');
+    expect(help.out).toContain('sas-eg-import-script - turn the script of File > Schedule Project into a Gherkin feature');
     expect(runImportCli([])).toMatchObject({ code: 2, err: expect.stringContaining('missing the script') });
     expect(runImportCli(['--bogus', 'x'])).toMatchObject({ code: 2, err: expect.stringContaining('unknown option --bogus') });
     expect(runImportCli(['nope.vbs'])).toMatchObject({ code: 2, err: expect.stringContaining('does not exist') });
@@ -142,19 +146,21 @@ test.describe('sas-eg-import-script', () => {
     fs.writeFileSync(path.join(dir, 'Other.ps1'), '$app = New-Object -ComObject SASEGObjectModel.Application.8.3\n$p = $app.Open("C:\\a.egp", "")\n$p.Run()\n$app.Quit()\n');
     const out = path.join(dir, 'out');
     const result = runImportCli([path.join(dir, 'Sales.vbs'), '--out', out, '--strict']);
-    expect(result.code).toBe(0);
-    expect(fs.readFileSync(path.join(out, 'Sales.spec.ts'), 'utf8')).toContain("test('eg schedule script: Sales @sas-desktop'");
+    // --strict counts the assertion TODO(converter): the script's programs are unnamed, so their error check has no step
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('1 item(s) need attention (--strict).');
+    expect(fs.readFileSync(path.join(out, 'Sales.feature'), 'utf8')).toContain('Feature: EG schedule script: Sales');
     expect(result.out).toContain('reads from the environment: SAS_EG_PROGID, SAS_EG_PROFILE');
     expect(result.out).not.toContain('Dev SAS Server');
     const folder = runImportCli([dir, '--out', out]);
     expect(folder.code).toBe(0);
-    expect(fs.readdirSync(out).sort()).toEqual(['Other.spec.ts', 'Sales.spec.ts']);
+    expect(fs.readdirSync(out).sort()).toEqual(['Other.feature', 'Sales.feature']);
     expect(runImportCli([dir, '--name', 'x'])).toMatchObject({ code: 2 });
     fs.writeFileSync(path.join(dir, 'Odd.vbs'), 'Set app = CreateObject("SASEGObjectModel.Application.7.1")\nOn Error Resume Next\napp.Quit');
     const strict = runImportCli([path.join(dir, 'Odd.vbs'), '--out', out, '--strict']);
     expect(strict.code).toBe(1);
     expect(strict.out).toContain('TODO script line 2: On Error Resume Next');
-    expect(strict.out).toContain('no assertion: the script runs nothing, so the test fails until you add one');
+    expect(strict.out).toContain('no assertion: the script runs nothing, so the feature carries a TODO until you add one');
     expect(runImportCli([path.join(dir, 'Odd.vbs'), '--out', out]).code).toBe(0);
   });
 
@@ -162,8 +168,10 @@ test.describe('sas-eg-import-script', () => {
     const dir = tempDir();
     fs.writeFileSync(path.join(dir, 'Sales.vbs'), SCHEDULE);
     const run = spawnSync(process.execPath, [builtCli('importScript'), path.join(dir, 'Sales.vbs'), '--out', dir, '--strict'], { encoding: 'utf8', env: { ...process.env, LOG_TO_FILE: 'false' } });
-    expect(run.status).toBe(0);
-    expect(fs.existsSync(path.join(dir, 'Sales.spec.ts'))).toBe(true);
+    expect(run.status).toBe(1); // --strict counts the assertion TODO(converter), as in-process
+    expect(fs.existsSync(path.join(dir, 'Sales.feature'))).toBe(true);
+    const unstrict = spawnSync(process.execPath, [builtCli('importScript'), path.join(dir, 'Sales.vbs'), '--out', dir], { encoding: 'utf8', env: { ...process.env, LOG_TO_FILE: 'false' } });
+    expect(unstrict.status).toBe(0);
   });
 });
 

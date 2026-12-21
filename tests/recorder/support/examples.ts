@@ -27,13 +27,15 @@ export async function recordExample(which: 'smc' | 'eg'): Promise<Recording> {
   }
 }
 
-const common: ConvertOptions = { testImport: '../recorder/support/desktopTest', desktopImport: '../../src/desktop' };
+// The committed features carry the @generated tag: the bdd project's step file installs the recorder's stand-in extras for it
+// (the "New User..." and "Tip of the Day" dialogs the examples were recorded with).
+const common: ConvertOptions = { tag: '@generated @sas-desktop' };
 
-/** The committed generated tests: which recording, which options, and the files they are written to (under tests/desktop-generated). */
+/** The committed generated features: which recording, which options, and the files they are written to (under features/generated). */
 export const GENERATED = [
   { id: 'smc_create_user', recording: 'smc' as const, options: { ...common, expectText: ['AUTO_demo_user'], sourceName: 'examples/smc_create_user.sasrec.json', name: 'smc_create_user' } },
-  { id: 'eg_run_project', recording: 'eg' as const, options: { ...common, pageObjects: true, expectText: ['PROCEDURE MEANS'], sourceName: 'examples/eg_run_project.sasrec.json', name: 'eg_run_project' } },
-  { id: 'eg_run_project_data', recording: 'eg' as const, options: { ...common, pageObjects: true, data: true, expectText: ['PROCEDURE MEANS'], sourceName: 'examples/eg_run_project.sasrec.json', name: 'eg_run_project_data' } },
+  { id: 'eg_run_project', recording: 'eg' as const, options: { ...common, expectText: ['PROCEDURE MEANS'], sourceName: 'examples/eg_run_project.sasrec.json', name: 'eg_run_project' } },
+  { id: 'eg_run_project_data', recording: 'eg' as const, options: { ...common, data: true, expectText: ['PROCEDURE MEANS'], sourceName: 'examples/eg_run_project.sasrec.json', name: 'eg_run_project_data' } },
 ];
 
 export function generate(entry: (typeof GENERATED)[number], recording: Recording): ConvertResult {

@@ -2,14 +2,17 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { governance } from '@automation/referenced-automation-utils';
-import { expect, test } from '@playwright/test';
-import { readAudit } from '../../src/core';
-import { DesktopSession, FAKE_EG_PATH, FAKE_PROJECT_PATH, ProcessTransport, startFakeDesktop, type FakeSasDesktop } from '../../src/desktop';
-import { authorizeRecording, parseRecording, Recorder, saveRecording, summarizeRecording, validateRecording, type RecorderProgress, type Recording, type UserAction } from '../../src/recorder';
-import { config, makePolicy, tempDir } from '../core/support';
-import { STARTUP_BUDGET_MS } from '../desktop/support';
-import { builtStandIn } from './support/built';
-import { egRunProject } from './support/scenarios';
+import { expect } from '@playwright/test';
+import { createCheckTest } from './registry';
+
+const test = createCheckTest('recorder');
+import { readAudit } from '../../../../src/core';
+import { DesktopSession, FAKE_EG_PATH, FAKE_PROJECT_PATH, ProcessTransport, startFakeDesktop, type FakeSasDesktop } from '../../../../src/desktop';
+import { authorizeRecording, parseRecording, Recorder, saveRecording, summarizeRecording, validateRecording, type RecorderProgress, type Recording, type UserAction } from '../../../../src/recorder';
+import { config, makePolicy, tempDir } from '../../../core/support';
+import { STARTUP_BUDGET_MS } from '../../../desktop/support';
+import { builtStandIn } from '../built';
+import { egRunProject } from '../scenarios';
 
 const account = (fake: FakeSasDesktop) => fake.eg.options.accounts[0] as { user: string; password: string };
 

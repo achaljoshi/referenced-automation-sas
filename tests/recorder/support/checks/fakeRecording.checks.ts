@@ -1,10 +1,13 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { expect, test } from '@playwright/test';
-import { DesktopTransportError, FAKE_EG_PATH, FAKE_PROJECT_PATH, FAKE_SMC_PATH, ProcessTransport, startFakeDesktop, type DesktopCommand, type FakeSasDesktop } from '../../src/desktop';
-import type { RawEvent, RawOf, RecordSnapshot, RecordStartResult, UserAction } from '../../src/recorder';
-import { builtStandIn } from './support/built';
+import { expect } from '@playwright/test';
+import { createCheckTest } from './registry';
+
+const test = createCheckTest('fakeRecording');
+import { DesktopTransportError, FAKE_EG_PATH, FAKE_PROJECT_PATH, FAKE_SMC_PATH, ProcessTransport, startFakeDesktop, type DesktopCommand, type FakeSasDesktop } from '../../../../src/desktop';
+import type { RawEvent, RawOf, RecordSnapshot, RecordStartResult, UserAction } from '../../../../src/recorder';
+import { builtStandIn } from '../built';
 
 // The stand-in's recorder: what record.start / record.events / record.stop answer, and what simulateUserActions makes a "user" report. This is the
 // equipment every other recorder test stands on, so it is tested for the same rules the PowerShell recorder has to keep (NOT VERIFIED on Windows).

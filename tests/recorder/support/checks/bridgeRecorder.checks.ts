@@ -1,6 +1,9 @@
-import { expect, test } from '@playwright/test';
-import { SECRET_WORDS, RAW_EVENT_TYPES, type PathStep, type RawOf, type RecordSnapshot, type RecordStartResult, type Target, type TargetWindow } from '../../src/recorder';
-import { functionBody, scriptText } from '../desktop/bridgeScript';
+import { expect } from '@playwright/test';
+import { createCheckTest } from './registry';
+
+const test = createCheckTest('bridgeRecorder');
+import { SECRET_WORDS, RAW_EVENT_TYPES, type PathStep, type RawOf, type RecordSnapshot, type RecordStartResult, type Target, type TargetWindow } from '../../../../src/recorder';
+import { functionBody, scriptText } from '../../../desktop/bridgeScript';
 
 // STATIC checks of the recorder in bridge/sas-desktop-bridge.ps1. It has NEVER run on Windows (NOT VERIFIED): these tests only prove that the text has the
 // safety properties its design promises - hooks on their own thread and always removed, nothing recorded without a chosen program, nothing from other

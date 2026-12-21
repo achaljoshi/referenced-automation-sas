@@ -1,17 +1,24 @@
-import * as path from 'node:path';
-import { keysToSendKeys, targetWindowOf, titleFromPattern, titlePatternOf, type PathStep, type Target, type TargetWindow } from '../desktop/recording';
+import { keysToSendKeys, titleFromPattern, type PathStep, type Target, type TargetWindow } from '../desktop/recording';
 import type { RecordedEvent, Recording } from './format';
 import { planLocator } from './locators';
-import { camel, identifier, ITEM_ROLE, pascal, quote, regexLiteral, ROLE_SUFFIX } from './names';
+import { camel, identifier } from './names';
 import { PROFILE_ENV_VAR, secretKindOfEntry, SECRET_ENV_VAR, USER_ENV_VAR } from './secrets';
 
 /**
- * Recording -> a Playwright test written the way this framework is used: a CONSTANTS object (typed values; secrets and settings as environment
- * getters), a LOCATORS object (every window and control named once, chosen by stability - see locators.ts), steps that only refer to them, no
- * sleeps, and - until an assertion exists - a guard that FAILS the test. Three shapes: the default (one file), `inline` (values and locators
- * written where they are used) and `pageObjects` (a pages file with one class per window, and a test that uses them), optionally `data`-driven.
+ * Recording -> a Gherkin feature written in the framework's existing step vocabulary (the desktop steps of src/bdd/steps.ts and the
+ * repository steps of features/support/sasSteps.ts): a `Given` that opens the program (logged on or not, as the recording was made),
+ * one step per recorded action, and the assertion the caller asked for (--expect-text / --expect-window).
  *
- * Nothing recorded can be a secret: a secret entry has no value, and the test reads it from the environment (SAS_PASSWORD, SAS_PIN ...).
+ * A recorded construct that has NO step equivalent (a double click, a toggle, a control the recording only knows by class and screen
+ * position, a chord SendKeys cannot send, ...) is never dropped silently: it becomes a `# TODO(converter): ...` comment in the feature
+ * that quotes the original construct, and it is counted in `todos` (so `--strict` fails on it).
+ *
+ * Nothing recorded can be a secret: a secret entry has no value, and the feature types it with the vocabulary's secret step, which is
+ * given the NAME of the environment variable (SAS_PASSWORD, SAS_PIN ...), never a value. The user ID and the connection profile are
+ * likewise read through `{{env:...}}` placeholders (SAS_USER, SAS_EG_PROFILE / SAS_SMC_PROFILE).
+ *
+ * Data mode (`data: true`): every typed or chosen literal becomes a `<column>` of a Scenario Outline and the recorded values become
+ * its one Examples row - the feature form of the old spec generator's CSV data mode.
  */
 
 export const DEFAULT_TEST_IMPORT = '@automation/referenced-automation-sas';
@@ -22,32 +29,29 @@ export type FixtureChoice = 'auto' | 'app' | 'loggedOn';
 export interface ConvertOptions {
   /** Shown in the header: the recording this came from, e.g. `recordings/run_project.sasrec.json`. */
   sourceName?: string;
-  /** Base name of the test title, pages file and data file. Default: derived from `sourceName`, else the app. */
+  /** Base name of the feature and scenario title. Default: derived from `sourceName`, else the app. */
   name?: string;
-  /** Module `desktopTest` (as `test`) and `desktopExpect` (as `expect`) come from. Default `@automation/referenced-automation-sas`. Use a relative path for your own base test. */
+  /** Kept for compatibility with the old spec generator: a feature has no imports, so this is ignored. */
   testImport?: string;
-  /**
-   * Module that exports `DesktopApp`, `DesktopLocator` and `WindowLocator` by those names (for example `../../src/desktop`). Default: they are taken from
-   * the `desktop` namespace that the package root exports.
-   */
+  /** Kept for compatibility with the old spec generator: a feature has no imports, so this is ignored. */
   desktopImport?: string;
-  /** Added to the test title so a run can pick it with --grep. Default `@sas-desktop`. */
+  /** Tag written above the Feature. Default `@sas-desktop`. */
   tag?: string;
-  /** Write values and locators where they are used instead of collecting them in CONSTANTS and LOCATORS. */
+  /** Kept for compatibility: a feature writes values and controls where they are used; there is no other shape. Ignored. */
   inline?: boolean;
-  /** A pages file (one class per window / dialog) plus a test that uses it. */
+  /** Kept for compatibility: a feature has no page objects. Ignored. */
   pageObjects?: boolean;
-  /** Every typed literal becomes a column of a CSV file and the test runs once per row. */
+  /** Every typed literal becomes a column of a Scenario Outline and the feature runs once per Examples row. */
   data?: boolean;
   /** At the end this text must be on the screen (in the main window). Repeatable. */
   expectText?: string[];
   /** At the end a window whose title matches this regular expression must be open. */
   expectWindow?: string;
-  /** Which fixture the test asks for: `app` (launched, not logged on), `loggedOn`, or by what the recording contains. Default auto. */
+  /** Which session the scenario starts from: `app` (launched, not logged on), `loggedOn`, or by what the recording contains. Default auto. */
   fixture?: FixtureChoice;
-  /** Add `// event N` after each step to trace it back to the recording. Default true. */
+  /** Add a `# event N` comment before each step to trace it back to the recording. Default true. */
   lineComments?: boolean;
-  /** Leave the failing guard out when there is no assertion (the TODO and the header note stay). For examples and spikes. */
+  /** Leave the no-assertion TODO out of the count of things a human must do (the comment stays). For examples and spikes. */
   allowNoAssertion?: boolean;
 }
 
@@ -60,28 +64,26 @@ export interface Warning {
 }
 
 export interface ConvertResult {
-  /** The test file. */
-  spec: string;
-  /** Page objects (with pageObjects): `pages/<fileName>`. */
-  pages?: { fileName: string; code: string; classes: string[] };
-  /** The data file (with data): the header and the recorded row. */
-  data?: { fileName: string; rows: Array<Record<string, string>> };
+  /** The feature file. */
+  feature: string;
+  /** The data mode's Examples (with data): the columns and the recorded row. */
+  data?: { columns: string[]; rows: Array<Record<string, string>> };
   warnings: Warning[];
-  /** The environment variables the generated test reads. */
+  /** The environment variables the generated feature reads. */
   envVars: string[];
-  /** The fixture the test asks for, e.g. `egApp`. */
+  /** The session the equivalent spec fixture would have been, e.g. `egApp` (kept for the CLI's session line). */
   fixtureName: string;
-  /** The recording contains the logon (so the fixture does not log on). */
+  /** The recording contains the logon (so the session does not log on first). */
   logon: boolean;
   /** An assertion was asked for (--expect-text / --expect-window). */
   hasAssertion: boolean;
-  /** How many items need a human (TODO(manual) steps and the like). `--strict` counts these and a missing assertion. */
+  /** How many items need a human (TODO(converter) comments). `--strict` counts these and a missing assertion. */
   todos: number;
-  /** The windows the test touches, in order, as LOCATORS keys. */
+  /** The windows the feature touches, in order, by their (generalised) title. */
   windows: string[];
 }
 
-export const NO_ASSERTION_TODO = 'TODO(converter): no assertion - this test only performs the recorded steps, so it passes whenever they do not throw.';
+export const NO_ASSERTION_TODO = 'TODO(converter): no assertion - this feature only performs the recorded steps, so it passes whenever they do not throw.';
 
 export function hasAssertion(options: Pick<ConvertOptions, 'expectText' | 'expectWindow'>): boolean {
   return options.expectWindow !== undefined || (options.expectText?.length ?? 0) > 0;
@@ -92,26 +94,9 @@ export function hasAssertion(options: Pick<ConvertOptions, 'expectText' | 'expec
 const LOGON_TITLE = /log ?on|log ?in|sign ?in|connection profile|select (a )?profile|connect to|authenticat/i;
 const USER_FIELD = /\buser ?(id|name)?\b|\blogin\b|\buid\b|\baccount\b/i;
 
-interface WindowEntry {
-  /** The LOCATORS key, e.g. `mainWindow`. */
-  key: string;
-  /** Regular expression source the locator matches the title with. */
-  pattern: string;
-  /** A readable title. */
-  title: string;
-  /** Page class name (page-objects mode). */
-  className: string;
-  /** Controls that belong to this window, as LOCATORS keys, in order of first use. */
-  controls: string[];
-}
-
-const escapeRegex = (text: string) => text.replace(/[\\^$.|?*+()[\]{}]/g, '\\$&');
 const windowTitle = (w: TargetWindow): string | undefined => w.title ?? titleFromPattern(w.titlePattern);
 
-/**
- * The program's main window: the one that was opened first and is still open at the end (the logon dialogs and the dialogs that were handled
- * are gone by then). undefined when the recording has no window events.
- */
+/** The program's main window title: the window opened first that is still open at the end. */
 function mainWindowTitle(events: RecordedEvent[]): string | undefined {
   const open: Array<{ title: string; owned: boolean }> = [];
   for (const e of events) {
@@ -124,12 +109,11 @@ function mainWindowTitle(events: RecordedEvent[]): string | undefined {
   return (open.find((w) => !w.owned) ?? open[0])?.title;
 }
 
-/** Everything about windows: which titles are one window (a document name in front of the product name changes), and what to call each. */
-class WindowTable {
-  private readonly entries = new Map<string, WindowEntry>();
+/** Titles that are one window (a document name in front of the product name changes): "Sales - SAS Enterprise Guide" is "SAS Enterprise Guide". */
+class WindowGroups {
   private readonly suffixes = new Set<string>();
-  private mainTaken = false;
-  private readonly mainTitle: string | undefined;
+  readonly mainTitle: string | undefined;
+  readonly mainGroup: string | undefined;
 
   constructor(recording: Recording) {
     this.mainTitle = mainWindowTitle(recording.events);
@@ -143,67 +127,17 @@ class WindowTable {
       if ('window' in event && event.window) see(windowTitle(event.window));
     }
     for (const t of titles) for (const s of titles) if (t !== s && t.endsWith(` - ${s}`)) this.suffixes.add(s);
+    // A recording fragment may carry no windowOpened events at all (the converter checks build them by
+    // hand): then the main window is the program's own window, if any event names it.
+    const appTitle = recording.app === 'eg' ? 'SAS Enterprise Guide' : recording.app === 'smc' ? 'SAS Management Console' : undefined;
+    const main = this.mainTitle ?? (appTitle !== undefined && titles.some((t) => this.group(t) === appTitle) ? appTitle : undefined);
+    this.mainGroup = main === undefined ? undefined : this.group(main);
   }
 
-  private group(title: string): { id: string; pattern: string; generalized: boolean } {
-    for (const s of this.suffixes) if (title === s || title.endsWith(` - ${s}`)) return { id: s, pattern: `^(.+ - )?${escapeRegex(s)}$`, generalized: true };
-    return { id: title, pattern: titlePatternOf(title), generalized: false };
+  group(title: string): string {
+    for (const s of this.suffixes) if (title === s || title.endsWith(` - ${s}`)) return s;
+    return title;
   }
-
-  /** The window for a recorded window reference (created at first use, in the order the recording uses them). */
-  entry(window: TargetWindow, isFirst: boolean): WindowEntry {
-    const title = windowTitle(window);
-    const group = title === undefined ? { id: window.titlePattern, pattern: window.titlePattern, generalized: false } : this.group(title);
-    const found = this.entries.get(group.id);
-    if (found) return found;
-    const shown = title === undefined ? window.titlePattern : group.generalized ? group.id : title;
-    let key: string;
-    const isMain = this.mainTitle !== undefined ? group.id === this.group(this.mainTitle).id : group.generalized || (isFirst && !LOGON_TITLE.test(shown));
-    if (!this.mainTaken && isMain) {
-      key = 'mainWindow';
-      this.mainTaken = true;
-    } else {
-      const base = `${camel(shown) || 'dialog'}Window`;
-      key = identifier(base);
-      for (let n = 2; [...this.entries.values()].some((e) => e.key === key); n++) key = `${base}${n}`;
-    }
-    const entry: WindowEntry = { key, pattern: group.pattern, title: shown, className: `${pascal(key.replace(/Window\d*$/, '')) || 'Dialog'}Page`, controls: [] };
-    this.entries.set(group.id, entry);
-    return entry;
-  }
-
-  get main(): WindowEntry | undefined {
-    return [...this.entries.values()].find((e) => e.key === 'mainWindow');
-  }
-}
-
-// ---------------------------------------------------------------------------------------------------------------------- the generator
-
-type Mode = 'locators' | 'inline' | 'pages';
-
-interface ControlEntry {
-  key: string;
-  window: WindowEntry;
-  /** The call chain after the window locator, and the fallbacks (each a call chain too). */
-  primary: string;
-  alternates: string[];
-}
-
-interface Input {
-  key: string;
-  /** The expression: a quoted literal, or an environment read. */
-  code: string;
-  getter: boolean;
-}
-
-function controlName(step: PathStep, fallbackIndex = 0): string {
-  let base = camel(step.name ?? '');
-  if (!base || base === '_') base = camel(step.automationId ?? '');
-  // nothing to name it by: its control type and position are the name (and already say what it is)
-  if (!base) return identifier(`${(step.controlType ?? 'control').toLowerCase()}${step.index ?? fallbackIndex}`);
-  const suffix = step.controlType ? ROLE_SUFFIX[step.controlType] : undefined;
-  if (suffix && !base.toLowerCase().endsWith(suffix.toLowerCase())) base += suffix;
-  return identifier(base);
 }
 
 function describeTarget(target: Target): string {
@@ -222,149 +156,140 @@ function recordingLogsOn(events: RecordedEvent[]): boolean {
 }
 
 const safeName = (text: string) => text.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'recording';
+/** A value inside a double-quoted Gherkin string. */
+// Only the double quote is backslash-escaped in a step string: the Cucumber `{string}` parameter type
+// unescapes `\"` but passes backslashes through untouched, which is why the hand-written features write
+// Windows paths with single backslashes ("C:\Projects\Sales.egp"). Doubling backslashes here would make
+// the step receive a doubled path that names no real file. CR/LF are escaped only to keep one step per line.
+const gherkin = (value: string): string => value.replace(/"/g, '\\"').replace(/\r/g, '\\r').replace(/\n/g, '\\n');
+/** A value inside an Examples table cell. */
+const cell = (value: string): string => value.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, '\\n');
 
 class Generator {
   readonly warnings: Warning[] = [];
   readonly envVars = new Set<string>();
-  readonly windows: WindowTable;
-  readonly mode: Mode;
-  private readonly controls = new Map<string, ControlEntry>();
-  private readonly inputs: Input[] = [];
-  private readonly dialogs: Array<{ key: string; title: string; button: string }> = [];
-  private readonly expected: Array<{ key: string; value: string }> = [];
-  private readonly dataRow: Record<string, string> = {};
+  readonly groups: WindowGroups;
   private readonly body: string[] = [];
-  /** Windows in order of first use. */
-  readonly windowOrder: WindowEntry[] = [];
-  /** Windows whose page object the test uses, in order of first use. */
-  private readonly pagesUsed: WindowEntry[] = [];
-  private usesApp = false;
-  private usesLocator = false;
-  private usesWindowLocator = false;
+  private readonly dataRow: Record<string, string> = {};
+  private readonly dataColumns: string[] = [];
+  private readonly windowOrder: string[] = [];
+  private currentGroup: string | undefined;
   private menuNoted = false;
-  private readonly firstWindowTitle: string | undefined;
+  private readonly dialogsSeen = new Set<string>();
+  private openedProject = false;
+  private lastSelectedProgram: string | undefined;
   readonly logon: boolean;
   readonly fixtureName: string;
+  readonly loggedOn: boolean;
 
   constructor(
     readonly recording: Recording,
     readonly options: ConvertOptions,
   ) {
-    this.mode = options.pageObjects ? 'pages' : options.inline ? 'inline' : 'locators';
-    this.windows = new WindowTable(recording);
+    this.groups = new WindowGroups(recording);
     this.logon = recordingLogsOn(recording.events);
-    this.fixtureName = this.chooseFixture();
-    this.firstWindowTitle = recording.events.map((e) => ('title' in e ? e.title : 'target' in e && e.target ? windowTitle(e.target.window) : undefined)).find((t) => t !== undefined);
+    const wanted = options.fixture ?? 'auto';
+    this.loggedOn = wanted === 'auto' ? !this.logon : wanted === 'loggedOn';
+    this.fixtureName = this.chooseFixture(wanted);
+    this.currentGroup = this.groups.mainGroup;
   }
 
-  private chooseFixture(): string {
+  private chooseFixture(wanted: FixtureChoice): string {
     const { recording } = this;
-    const wanted = this.options.fixture ?? 'auto';
     const known = recording.app === 'smc' || recording.app === 'eg';
     const base = known ? recording.app : camel(recording.app.replace(/[^A-Za-z0-9]+/g, ' ')) || 'desktop';
     if (!known)
       this.warn({
         severity: 'todo',
-        message: `the recording is of "${recording.app}", a program the framework has no fixture for: the test asks for ${base}App / ${base}LoggedOn - provide them in your own base test (--test-import)`,
+        message: `the recording is of "${recording.app}", a program the framework has no session for: the feature asks for ${base}App / ${base}LoggedOn - provide the program's Given step in your own step definitions`,
       });
-    const loggedOn = wanted === 'auto' ? !this.logon : wanted === 'loggedOn';
     if (wanted === 'loggedOn' && this.logon)
-      this.warn({ severity: 'todo', message: '--fixture loggedOn, but the recording logs on itself: the fixture logs on first, so the recorded logon steps will not find their dialog. Remove them or use --fixture app (or auto)' });
-    if (wanted === 'app' && !this.logon) this.warn({ severity: 'info', message: '--fixture app, and the recording has no logon: the test starts on the program as launched (not logged on)' });
-    return `${base}${loggedOn ? 'LoggedOn' : 'App'}`;
+      this.warn({ severity: 'todo', message: '--fixture loggedOn, but the recording logs on itself: the session logs on first, so the recorded logon steps will not find their dialog. Remove them or use --fixture app (or auto)' });
+    if (wanted === 'app' && !this.logon) this.warn({ severity: 'info', message: '--fixture app, and the recording has no logon: the scenario starts on the program as launched (not logged on)' });
+    return `${base}${this.loggedOn ? 'LoggedOn' : 'App'}`;
   }
 
   warn(warning: Warning): void {
     this.warnings.push(warning);
   }
 
-  // ---- names, values
-
   private env(name: string): string {
     this.envVars.add(name);
-    return `env.get(${quote(name)})`;
+    return `{{env:${name}}}`;
   }
 
-  /** Registers a value in CONSTANTS.inputs and returns the expression to use (the value itself, inline). */
-  private input(key: string, code: string, getter: boolean): string {
-    if (this.mode === 'inline') return code;
-    const same = this.inputs.find((i) => i.key === key && i.code === code);
-    if (same) return `CONSTANTS.inputs.${same.key}`;
-    let name = key;
-    for (let n = 2; this.inputs.some((i) => i.key === name); n++) name = `${key}${n}`;
-    this.inputs.push({ key: name, code, getter });
-    return `CONSTANTS.inputs.${name}`;
+  baseName(): string {
+    const { options, recording } = this;
+    return options.name ?? (options.sourceName ? options.sourceName.replace(/^.*[\\/]/, '').replace(/\.sasrec\.json$/i, '').replace(/\.[^.]+$/, '') : recording.app);
   }
 
-  /** A literal the user typed or chose: a column of the data file, a CONSTANTS entry, or (inline / empty) the literal itself. */
+  // ---- emitting
+
+  private step(n: number, text: string): void {
+    if (this.options.lineComments !== false) this.body.push(`    # event ${n}`);
+    this.body.push(`    ${text}`);
+  }
+
+  private todo(n: number, what: string, reason: string): void {
+    this.body.push(`    # TODO(converter): ${what} - ${reason}.`);
+    this.body.push('    #   Find the control with sas-desktop-inspect (inspect --app ...), then write the step by hand.');
+    this.warn({ event: n, severity: 'todo', message: `${what}: ${reason} (left as a TODO)` });
+  }
+
+  /** A data-mode column for a literal typed or chosen at a control; the recorded value joins the Examples row. */
+  private column(key: string, value: string): string {
+    let column = key;
+    for (let n = 2; column in this.dataRow; n++) column = `${key}${n}`;
+    this.dataRow[column] = value;
+    this.dataColumns.push(column);
+    return `<${column}>`;
+  }
+
   private literal(key: string, value: string): string {
-    if (value === '') return "''";
-    if (this.options.data) {
-      let column = key;
-      for (let n = 2; column in this.dataRow; n++) column = `${key}${n}`;
-      this.dataRow[column] = value;
-      return `field(data, ${quote(column)})`;
-    }
-    return this.input(key, quote(value), false);
+    if (value === '') return '';
+    if (this.options.data) return this.column(key, value);
+    return value;
   }
 
-  // ---- windows and controls
-
-  private win(window: TargetWindow): WindowEntry {
-    const entry = this.windows.entry(window, windowTitle(window) === this.firstWindowTitle);
-    if (!this.windowOrder.includes(entry)) this.windowOrder.push(entry);
-    return entry;
-  }
-
-  private pageVar(entry: WindowEntry): string {
-    if (!this.pagesUsed.includes(entry)) this.pagesUsed.push(entry);
-    return `${camel(entry.className.replace(/Page$/, '')) || 'dialog'}Page`;
-  }
-
-  private windowRef(entry: WindowEntry): string {
-    if (this.mode === 'pages') return `${this.pageVar(entry)}.window`;
-    if (this.mode === 'inline') return `app.window(${regexLiteral(entry.pattern)})`;
-    this.usesApp = true;
-    return `LOCATORS.${entry.key}(app)`;
-  }
-
-  private fullExpression(window: string, entry: ControlEntry): string {
-    return `${window}${entry.primary}${entry.alternates.length > 0 ? `.orElse(${entry.alternates.map((a) => `${window}${a}`).join(', ')})` : ''}`;
-  }
-
-  /** The expression that finds the control a target points at (registering it); undefined when the recording cannot give a locator. */
-  private control(target: Target, n: number): string | undefined {
-    const planned = planLocator(target);
-    if (!planned.ok) return undefined;
-    const w = this.win(target.window);
-    const { plan } = planned;
-    if (plan.primary.kind === 'window') return this.windowRef(w);
-    if (plan.review) this.warn({ event: n, severity: plan.review.severity, message: plan.review.message });
-    const scope = plan.scope.join('');
-    const primary = `${scope}${plan.primary.code}`;
-    const alternates = plan.alternates.map((a) => `${scope}${a.code}`);
-    const id = `${w.key}|${primary}|${alternates.join('|')}`;
-    let entry = this.controls.get(id);
-    if (!entry) {
-      const leaf = target.path[target.path.length - 1] as PathStep;
-      let key = controlName(leaf);
-      const taken = (k: string) => [...this.controls.values()].some((c) => c.key === k) || [...this.windowOrder].some((e) => e.key === k);
-      if (taken(key)) key = `${w.key.replace(/Window\d*$/, '')}${key.charAt(0).toUpperCase()}${key.slice(1)}`;
-      for (let k = 2; taken(key); k++) key = `${key.replace(/\d+$/, '')}${k}`;
-      entry = { key, window: w, primary, alternates };
-      this.controls.set(id, entry);
-      w.controls.push(key);
-    }
-    if (this.mode === 'pages') return `${this.pageVar(w)}.${entry.key}`;
-    if (this.mode === 'inline') return this.fullExpression(this.windowRef(w), entry);
-    this.usesApp = true;
-    return `LOCATORS.${entry.key}(app)`;
-  }
-
-  /** The key typed values of a control are filed under: its own LOCATORS name. */
   private nameOf(target: Target): string {
     const leaf = target.path[target.path.length - 1];
-    return leaf ? controlName(leaf) : 'window';
+    return leaf ? identifier(camel(leaf.name ?? leaf.automationId ?? 'control') || 'control') : 'window';
+  }
+
+  /** Switch the generic steps to the window an event belongs to (the vocabulary acts on one window at a time). */
+  private switchTo(n: number, window: TargetWindow): void {
+    const title = windowTitle(window);
+    if (title === undefined) return;
+    const group = this.groups.group(title);
+    if (!this.windowOrder.includes(group)) this.windowOrder.push(group);
+    if (group === this.currentGroup) return;
+    if (group === this.groups.mainGroup) this.step(n, 'When I switch back to the main window');
+    else this.step(n, `When I switch to the window "${gherkin(title)}"`);
+    this.currentGroup = group;
+  }
+
+  private switchToMain(n: number): void {
+    if (this.groups.mainGroup !== undefined && this.currentGroup !== this.groups.mainGroup) {
+      this.step(n, 'When I switch back to the main window');
+      this.currentGroup = this.groups.mainGroup;
+    }
+  }
+
+  /**
+   * The step that acts on a target's control, or undefined when the step vocabulary cannot express the recorded locator:
+   * the vocabulary finds a control by name or by automation id inside the current window - nothing else.
+   */
+  private locatorProblem(n: number, target: Target): string | undefined {
+    const planned = planLocator(target);
+    if (!planned.ok) return planned.reason;
+    if (planned.plan.review) {
+      if (planned.plan.review.severity === 'todo') return 'its name / automation id matches more than one control and nothing tells it apart';
+      this.warn({ event: n, severity: planned.plan.review.severity, message: planned.plan.review.message });
+    }
+    if (planned.plan.primary.kind === 'classAndIndex') return 'the recording only knows it by class and position, and no step finds a control that way';
+    if (planned.plan.primary.kind === 'window') return 'the recording has no control to act on';
+    if (planned.plan.scope.length > 0) return 'the control is only unique inside a container, and no step searches inside a container';
+    return undefined;
   }
 
   private isUserField(target: Target): boolean {
@@ -380,22 +305,9 @@ class Generator {
     return /profile/i.test(`${windowTitle(target.window) ?? ''} ${leaf?.name ?? ''}`) ? env : undefined;
   }
 
-  private todo(n: number, what: string, reason: string): void {
-    this.body.push(`// TODO(manual, event ${n}): ${what} - ${reason}.`);
-    this.body.push('//   Find the control with sas-desktop-inspect (inspect --app ...), then write the step by hand.');
-    this.warn({ event: n, severity: 'todo', message: `${what}: ${reason} (left as a TODO)` });
-  }
-
-  private todoFor(n: number, what: string, target: Target): void {
-    const planned = planLocator(target);
-    this.todo(n, what, planned.ok ? 'no usable locator' : planned.reason);
-  }
-
   // ---- the events
 
   private convertEvents(): void {
-    const trace = (n: number) => (this.options.lineComments === false ? '' : ` // event ${n}`);
-    const emit = (n: number, code: string) => this.body.push(`${code}${trace(n)}`);
     this.recording.events.forEach((event, index) => {
       const n = index + 1;
       switch (event.type) {
@@ -404,90 +316,106 @@ class Generator {
         case 'windowActivated':
           return;
         case 'dialogHandled': {
-          const base = identifier(camel(event.title) || 'dialog');
-          let key = base;
-          for (let k = 2; this.dialogs.some((d) => d.key === key); k++) key = `${base}${k}`;
-          this.dialogs.push({ key, title: regexLiteral(titlePatternOf(event.title)), button: event.button });
-          this.warn({ event: n, severity: 'info', message: `the "${event.title}" dialog is handled by a handler registered at the top of the test (button "${event.button}")` });
+          const dialogKey = `${event.title}|${event.button}`;
+          if (this.recording.app === 'eg' && event.button === 'Close' && this.dialogsSeen.has(dialogKey)) {
+            this.warn({ event: n, severity: 'info', message: `the "${event.title}" dialog is already handled by the Given step above` });
+          } else if (this.recording.app === 'eg' && event.button === 'Close') {
+            this.dialogsSeen.add(dialogKey);
+            this.body.push(`    Given Enterprise Guide closes the "${gherkin(event.title)}" dialog whenever one appears`);
+            this.warn({ event: n, severity: 'info', message: `the "${event.title}" dialog is closed whenever it appears (a Given step at the top of the scenario)` });
+          } else {
+            this.todo(n, `dialog "${event.title}" handled with button "${event.button}"`, 'no step registers a handler for this dialog and button');
+          }
           return;
         }
         case 'click':
         case 'doubleClick':
         case 'rightClick': {
-          const ref = this.control(event.target, n);
-          if (ref) emit(n, `await ${ref}.${event.type}();`);
-          else this.todoFor(n, `${event.type} on ${describeTarget(event.target)}`, event.target);
+          this.switchTo(n, event.target.window);
+          const leaf = event.target.path[event.target.path.length - 1] as PathStep;
+          if (event.type !== 'click') return this.todo(n, `${event.type} on ${describeTarget(event.target)}`, 'the step vocabulary has only a plain click');
+          const problem = this.locatorProblem(n, event.target);
+          if (problem) return this.todo(n, `click on ${describeTarget(event.target)}`, problem);
+          if (leaf.controlType === 'Button' && leaf.name) this.step(n, `When I click the button named "${gherkin(leaf.name)}"`);
+          else if (!leaf.name && leaf.automationId) this.step(n, `When I click the control with the automation id "${gherkin(leaf.automationId)}"`);
+          else if (leaf.name) this.step(n, `When I click the control named "${gherkin(leaf.name)}"`);
+          else this.todo(n, `click on ${describeTarget(event.target)}`, 'the control has neither a name nor an automation id');
           return;
         }
         case 'text': {
-          const ref = this.control(event.target, n);
-          if (!ref) return this.todoFor(n, `type into ${describeTarget(event.target)}`, event.target);
-          const leaf = event.target.path[event.target.path.length - 1];
-          const key = this.nameOf(event.target);
-          let value: string;
+          this.switchTo(n, event.target.window);
+          const leaf = event.target.path[event.target.path.length - 1] as PathStep;
+          const problem = this.locatorProblem(n, event.target);
+          if (problem) return this.todo(n, `type into ${describeTarget(event.target)}`, problem);
+          const byId = !leaf.name && !!leaf.automationId;
+          if (!leaf.name && !leaf.automationId) return this.todo(n, `type into ${describeTarget(event.target)}`, 'the field has neither a name nor an automation id');
+          const field = byId ? `the field with the automation id "${gherkin(leaf.automationId as string)}"` : `the field named "${gherkin(leaf.name as string)}"`;
+          if (/file name/i.test(leaf.name ?? '')) this.openedProject = true;
           if (event.secret === true) {
             const variable = SECRET_ENV_VAR[secretKindOfEntry(event) ?? 'password'];
-            value = this.input(key, this.env(variable), true);
-            this.warn({ event: n, severity: 'info', message: `what was typed into "${leaf?.name ?? leaf?.automationId ?? 'a secret field'}" was never recorded: the test reads ${variable} from the environment` });
+            this.envVars.add(variable);
+            if (byId) return this.todo(n, `type a secret into ${describeTarget(event.target)}`, 'the secret step names its field: this field is only known by its automation id');
+            this.step(n, `When I enter the secret "${variable}" in the field named "${gherkin(leaf.name as string)}"`);
+            this.warn({ event: n, severity: 'info', message: `what was typed into "${leaf.name ?? 'a secret field'}" was never recorded: the step reads ${variable} from the environment` });
           } else if (this.isUserField(event.target)) {
-            value = this.input(key, this.env(USER_ENV_VAR), true);
+            this.step(n, `When I enter "${this.env(USER_ENV_VAR)}" in ${field}`);
             this.warn({ event: n, severity: 'info', message: `the user ID is read from ${USER_ENV_VAR}, not stored here` });
-          } else value = this.literal(key, event.value);
-          emit(n, `await ${ref}.fill(${value}${event.secret === true ? ', { secret: true }' : ''});`);
-          if (event.committedBy === 'enter') emit(n, `await ${ref}.press('{ENTER}');`);
+          } else {
+            this.step(n, `When I enter "${gherkin(this.literal(this.nameOf(event.target), event.value))}" in ${field}`);
+          }
+          if (event.committedBy === 'enter') this.step(n, 'When I press the keys "{ENTER}"');
           return;
         }
         case 'key': {
+          this.switchTo(n, event.window);
           const sendKeys = keysToSendKeys(event.keys);
           if (sendKeys === undefined) return this.todo(n, `press ${event.keys}`, 'SendKeys cannot send that chord');
-          let ref = this.windowRef(this.win(event.window));
-          if (!/^(Ctrl|Alt)\+/.test(event.keys) && event.target) ref = this.control(event.target, n) ?? ref;
-          emit(n, `await ${ref}.press(${quote(sendKeys)});`);
+          if (/^Ctrl\+O$/i.test(event.keys) || /^\^o$/.test(sendKeys)) this.openedProject = true;
+          this.step(n, `When I press the keys "${gherkin(sendKeys)}"`);
           return;
         }
         case 'select': {
-          const container = this.control(event.target, n);
-          if (!container) return this.todoFor(n, `select ${event.items.map((i) => `"${i}"`).join(', ')} in ${describeTarget(event.target)}`, event.target);
-          const leaf = event.target.path[event.target.path.length - 1];
-          const role = leaf?.controlType ? ITEM_ROLE[leaf.controlType] : undefined;
+          this.switchTo(n, event.target.window);
+          const problem = this.locatorProblem(n, event.target);
+          if (problem) return this.todo(n, `select ${event.items.map((i) => `"${i}"`).join(', ')} in ${describeTarget(event.target)}`, problem);
           const profile = this.profileEnv(event.target);
           event.items.forEach((item, at) => {
-            const key = `${this.nameOf(event.target)}${at > 0 ? `Item${at + 1}` : 'Item'}`;
             let value: string;
             if (profile) {
-              value = this.input(key, this.env(profile), true);
+              value = this.env(profile);
               this.warn({ event: n, severity: 'info', message: `the connection profile is read from ${profile}: the recorded profile name identifies a server and is not stored here` });
-            } else value = this.literal(key, item);
-            emit(n, `await ${container}${role ? `.getByRole(${quote(role)}, { name: ${value} })` : `.getByName(${value})`}.select(${at > 0 ? '{ add: true }' : ''});`);
+            } else value = this.literal(`${this.nameOf(event.target)}${at > 0 ? `Item${at + 1}` : 'Item'}`, item);
+            this.step(n, `When I select the item named "${gherkin(value)}"`);
+            if (this.recording.app === 'eg') this.lastSelectedProgram = value;
           });
           return;
         }
         case 'toggle': {
-          const ref = this.control(event.target, n);
-          if (ref) emit(n, `await ${ref}.setChecked(${event.state});`);
-          else this.todoFor(n, `${event.state ? 'tick' : 'untick'} ${describeTarget(event.target)}`, event.target);
-          return;
+          this.switchTo(n, event.target.window);
+          return this.todo(n, `${event.state ? 'tick' : 'untick'} ${describeTarget(event.target)} (setChecked(${event.state}))`, 'no step sets a control checked or unchecked');
         }
         case 'expand':
         case 'collapse': {
-          const ref = this.control(event.target, n);
-          if (ref) emit(n, `await ${ref}.${event.type}();`);
-          else this.todoFor(n, `${event.type} ${describeTarget(event.target)}`, event.target);
+          this.switchTo(n, event.target.window);
+          const leaf = event.target.path[event.target.path.length - 1] as PathStep;
+          if (event.type === 'collapse') return this.todo(n, `collapse ${describeTarget(event.target)}`, 'the step vocabulary has an expand step but no collapse step');
+          const problem = this.locatorProblem(n, event.target);
+          if (problem) return this.todo(n, `expand ${describeTarget(event.target)}`, problem);
+          if (leaf.name) this.step(n, `When I expand the item named "${gherkin(leaf.name)}"`);
+          else this.todo(n, `expand ${describeTarget(event.target)}`, 'the item has no name');
           return;
         }
         case 'menu': {
+          this.switchTo(n, event.window);
           if (!this.menuNoted) {
             this.menuNoted = true;
             this.warn({
               event: n,
               severity: 'info',
-              message: 'menu items are looked for inside the window; a menu that UI Automation shows as a window of its own (a popup) may need its locator moved - check it once against sas-desktop-inspect',
+              message: 'menu items are looked for inside the window; a menu that UI Automation shows as a window of its own (a popup) may need its steps moved - check it once against sas-desktop-inspect',
             });
           }
-          for (const name of event.path) {
-            const ref = this.control({ window: event.window, path: [{ controlType: 'MenuItem', name }] }, n);
-            if (ref) emit(n, `await ${ref}.click();`);
-          }
+          for (const name of event.path) this.step(n, `When I click the control named "${gherkin(name)}"`);
           return;
         }
       }
@@ -498,262 +426,91 @@ class Generator {
 
   private assertionLines(): string[] {
     const { options } = this;
+    const lines: string[] = [];
     if (hasAssertion(options)) {
-      const lines: string[] = [];
-      let root = this.windows.main ?? this.windowOrder[this.windowOrder.length - 1];
-      if (!root && (options.expectText?.length ?? 0) > 0) {
-        // no step touched a window: look in the first window the recording mentions
-        for (const e of this.recording.events) {
-          const mentioned = 'title' in e ? targetWindowOf(e.title) : 'target' in e && e.target ? e.target.window : 'window' in e && e.window ? e.window : undefined;
-          if (mentioned) {
-            root = this.win(mentioned);
-            break;
-          }
-        }
-      }
+      const last = this.recording.events.length;
       for (const text of options.expectText ?? []) {
-        if (!root) throw new Error('--expect-text needs a window to look in, and the recording has none');
-        let value = quote(text);
-        if (this.mode !== 'inline') {
-          const key = `${camel(text) || 'text'}Text`;
-          let name = key;
-          for (let k = 2; this.expected.some((e) => e.key === name && e.value !== text); k++) name = `${key}${k}`;
-          if (!this.expected.some((e) => e.key === name)) this.expected.push({ key: name, value: text });
-          value = `CONSTANTS.expected.${name}`;
+        if (this.recording.app === 'eg' && this.openedProject) {
+          // On the screens route the log the program wrote is what a converted recording can check: the vocabulary reads the log on screen.
+          lines.push(`    Then the log of the program "${gherkin(this.lastSelectedProgram ?? 'Program')}" contains "${gherkin(text)}"`);
+        } else {
+          this.switchToMain(last);
+          lines.push(`    Then the control named "${gherkin(text)}" is shown`);
         }
-        lines.push(`await expect(${this.windowRef(root)}.getByText(${value}).first()).toExist();`);
       }
-      if (options.expectWindow !== undefined) lines.push(`await expect(app.window(${regexLiteral(options.expectWindow)})).toExist();`);
+      if (options.expectWindow !== undefined) {
+        const plain = options.expectWindow.replace(/^\^/, '').replace(/\$$/, '');
+        if (/^[A-Za-z0-9 _-]+$/.test(plain)) lines.push(`    Then a window whose title contains "${gherkin(plain)}" is open`);
+        else {
+          lines.push(`    # TODO(converter): a window matching /${options.expectWindow}/ must be open - the step vocabulary matches a window by a title it contains, not by a pattern.`);
+          this.warn({ severity: 'todo', message: `--expect-window ${options.expectWindow}: a pattern has no step equivalent (left as a TODO)` });
+        }
+      }
+      // any switch steps the assertions needed were appended to the body by switchToMain: keep the order by returning them first
       return lines;
     }
-    return [
-      `// ${NO_ASSERTION_TODO}`,
-      "// Add a check of the business result, e.g.  await expect(app.window(/Sales/).getByText('Succeeded').first()).toExist();  or  await expect(LOCATORS.statusText(app)).toHaveText('Ready');",
-      '// (the converter can write one for you: --expect-text, --expect-window).',
-      'void expect; // delete this line once you use expect(...) - it only keeps the import of expect from being reported as unused',
-      ...(this.options.allowNoAssertion
-        ? []
-        : ['// then delete the next line (it fails the test on purpose; the converter option --allow-no-assertion leaves it out).', `throw new Error(${quote(`add an assertion: ${NO_ASSERTION_TODO}`)});`]),
-    ];
+    this.warn({
+      severity: options.allowNoAssertion ? 'info' : 'todo',
+      message: 'no assertion: the feature only performs the recorded steps (add one with --expect-text or --expect-window)',
+    });
+    return [`    # ${NO_ASSERTION_TODO}`, '    # Add a check of the business result, e.g.  Then the control named "Ready" is shown  (the converter can write one for you: --expect-text, --expect-window).'];
   }
 
   // ---- rendering
 
-  private constantsBlock(exported: boolean): string[] {
-    const exp = exported ? 'export ' : '';
-    const sections: string[] = [];
-    if (this.inputs.length > 0) {
-      sections.push('  inputs: {');
-      for (const i of this.inputs) sections.push(...(i.getter ? [`    get ${i.key}() {`, `      return ${i.code};`, '    },'] : [`    ${i.key}: ${i.code},`]));
-      sections.push('  },');
-    }
-    if (this.dialogs.length > 0) {
-      sections.push('  dialogs: {');
-      for (const d of this.dialogs) sections.push(`    ${d.key}: { title: ${d.title}, button: ${quote(d.button)} },`);
-      sections.push('  },');
-    }
-    if (this.expected.length > 0) {
-      sections.push('  expected: {');
-      for (const e of this.expected) sections.push(`    ${e.key}: ${quote(e.value)},`);
-      sections.push('  },');
-    }
-    if (sections.length === 0) return [];
-    return ['/** What the recording typed, chose and expected, and the dialogs it dismissed. Change a value here and every step that uses it follows. Secrets and settings are read from the environment. */', `${exp}const CONSTANTS = {`, ...sections, '};', ''];
-  }
-
-  private locatorsBlock(exported: boolean): string[] {
-    const exp = exported ? 'export ' : '';
-    const lines: string[] = [];
-    const windows = this.windowOrder.filter((w) => w.controls.length > 0 || this.mode === 'locators' || this.pagesUsed.includes(w));
-    for (const w of windows) {
-      this.usesApp = true;
-      this.usesWindowLocator = true;
-      lines.push(`  ${w.key}: (app: DesktopApp): WindowLocator => app.window(${regexLiteral(w.pattern)}),`);
-      for (const entry of this.controls.values()) {
-        if (entry.window !== w) continue;
-        this.usesLocator = true;
-        lines.push(`  ${entry.key}: (app: DesktopApp): DesktopLocator => ${this.fullExpression(`LOCATORS.${w.key}(app)`, entry)},`);
-      }
-    }
-    if (lines.length === 0) return [];
-    return ['/** Every window and control the recording used, named once. When a screen changes, fix the locator here and every step follows. */', `${exp}const LOCATORS = {`, ...lines, '};', ''];
-  }
-
-  /** The type imports; the pages file sits one folder below the test, so a relative --desktop-import is re-based for it. */
-  private typeImports(inPagesFolder = false): string[] {
-    const used = [...(this.usesApp ? ['DesktopApp'] : []), ...(this.usesLocator ? ['DesktopLocator'] : []), ...(this.usesWindowLocator ? ['WindowLocator'] : [])];
-    if (used.length === 0) return [];
-    const module_ = this.options.desktopImport;
-    if (module_) return [`import type { ${used.join(', ')} } from ${quote(inPagesFolder && module_.startsWith('.') ? path.posix.join('..', module_) : module_)};`];
-    return ["import type { desktop } from '@automation/referenced-automation-sas';", ...used.map((name) => `type ${name} = desktop.${name};`)];
-  }
-
-  private header(kind: string, usesEnv: boolean, pagesFile?: string): string[] {
-    const { options } = this;
-    const source = options.sourceName ?? 'a recording';
-    const lines = ['/**', ` * Converted from ${source} by sas-desktop-to-playwright${kind}.`, ' * Review before committing:'];
-    if (usesEnv) lines.push(` *  - reads ${[...this.envVars].join(', ')} from the environment (.env.<name> / CI variables); none of those values is stored here`);
-    if (pagesFile) lines.push(` *  - every typed value (CONSTANTS) and every locator (LOCATORS) is at the top of ./pages/${pagesFile}: change them there; the page and member names are mechanical - rename them`);
-    if (this.logon)
-      lines.push(
-        ` *  - session: ${this.fixtureName} (the recording contains the logon): the program is launched and NOT logged on; the recorded logon steps run once and are never retried (retries are switched off for this file - a second try with a rejected password can lock the account)`,
-      );
-    else lines.push(` *  - session: ${this.fixtureName} (the recording has no logon): the fixture logs on with SAS_USER / SAS_PASSWORD before the test starts`);
-    lines.push(' *  - no waits are needed: every step waits for its control to exist and for the program to go idle');
-    if (options.data) lines.push(` *  - one test runs per row of ${safeName(this.baseName())}.data.csv; the first row holds the values that were recorded`);
-    if (!hasAssertion(options)) lines.push(` *  - NO ASSERTION: this test only performs the recorded steps and passes whenever they do not throw. ${options.allowNoAssertion ? 'Add one.' : 'It ends with a guard that fails until you add one.'}`);
-    for (const w of this.warnings) lines.push(` *  - ${w.event !== undefined ? `event ${w.event}: ` : ''}${w.message}`);
-    lines.push(' */');
-    return lines;
-  }
-
-  baseName(): string {
-    const { options, recording } = this;
-    return options.name ?? (options.sourceName ? options.sourceName.replace(/^.*[\\/]/, '').replace(/\.sasrec\.json$/i, '').replace(/\.[^.]+$/, '') : recording.app);
-  }
-
-  private dataPreamble(dataFile: string): string[] {
-    return [
-      `const rows = csvUtils.parseCsvFile(path.join(__dirname, ${quote(dataFile)}));`,
-      '',
-      '/** One cell of the current row. A missing column is an error that names it, not a silent `undefined` typed into a field. */',
-      'function field(row: Record<string, string>, column: string): string {',
-      '  const value = row[column];',
-      `  if (value === undefined) throw new Error(\`${dataFile} has no column "\${column}" - add it (the recording typed a value there)\`);`,
-      '  return value;',
-      '}',
-      '',
-    ];
-  }
-
   render(): ConvertResult {
     const { options } = this;
-    this.convertEvents();
-    const assertion = this.assertionLines();
-    const body = this.body;
-    const usesEnv = this.envVars.size > 0;
     const base = safeName(this.baseName());
     const tag = options.tag ?? DEFAULT_TAG;
-    const title = `recorded: ${this.baseName()} ${tag}`.trim();
-    const pageMode = this.mode === 'pages';
-    const dataFile = `${base}.data.csv`;
-    const testImport = options.testImport ?? DEFAULT_TEST_IMPORT;
-    const fixtureArg = `{ ${this.fixtureName}: app }`;
-    const handlers = this.dialogs.map((d) =>
-      this.mode === 'inline'
-        ? `app.onDialog(${d.title}, (dialog) => dialog.getByRole('Button', { name: ${quote(d.button)} }).click(), { name: ${quote(d.key)} });`
-        : `app.onDialog(CONSTANTS.dialogs.${d.key}.title, (dialog) => dialog.getByRole('Button', { name: CONSTANTS.dialogs.${d.key}.button }).click(), { name: ${quote(d.key)} });`,
-    );
-    const pageDeclarations = this.pagesUsed.map((w) => `const ${camel(w.className.replace(/Page$/, '')) || 'dialog'}Page = new ${w.className}(app);`);
-    const testLines = [...handlers, ...pageDeclarations, ...body, ...assertion];
-    const indent = options.data ? '    ' : '  ';
-    const testBlock = options.data
-      ? ['for (const [index, data] of rows.entries()) {', `  test(\`${title.replace(/[`\\$]/g, '\\$&')} [row \${index + 1}]\`, async (${fixtureArg}) => {`, ...testLines.map((l) => `${indent}${l}`), '  });', '}']
-      : [`test(${quote(title)}, async (${fixtureArg}) => {`, ...testLines.map((l) => `${indent}${l}`), '});'];
-    const retries = this.logon ? ['// The recording logs on: a rejected password must never be retried (a retry would send the same wrong password again and can lock the account).', 'test.describe.configure({ retries: 0 });', ''] : [];
-    const usesEnvInSpec = usesEnv && !pageMode;
-    const specImports = [
-      ...(options.data ? ["import * as path from 'node:path';"] : []),
-      `import { desktopTest as test, desktopExpect as expect } from ${quote(testImport)};`,
-      ...(options.data || usesEnvInSpec ? [`import { ${[...(options.data ? ['csvUtils'] : []), ...(usesEnvInSpec ? ['loadEnv'] : [])].join(', ')} } from '@automation/referenced-automation-utils';`] : []),
+    const appName = this.recording.app === 'smc' ? 'SAS Management Console' : this.recording.app === 'eg' ? 'SAS Enterprise Guide' : undefined;
+    const given =
+      appName === undefined
+        ? [`    # TODO(converter): no Given step opens "${this.recording.app}": the framework's vocabulary opens SAS Management Console and SAS Enterprise Guide only.`]
+        : [`    Given ${appName} is open${this.loggedOn ? ' and I am logged on' : ''}`];
+    this.convertEvents();
+    const assertion = this.assertionLines();
+    // assertionLines may have appended a switch-to-main step to the body: it belongs before the assertions
+    const body = this.body;
+    const header = [
+      `# Converted from ${options.sourceName ?? 'a recording'} by sas-desktop-to-playwright.`,
+      '# Review before committing:',
+      ...(this.envVars.size > 0 ? [`#  - reads ${[...this.envVars].join(', ')} from the environment (.env.<name> / CI variables); none of those values is stored here`] : []),
+      `#  - session: ${this.fixtureName} (the recording ${this.logon ? 'contains the logon): the program is launched and NOT logged on; the recorded logon steps run once - never retry a logon with a rejected password, it can lock the account' : 'has no logon): the session logs on with SAS_USER / SAS_PASSWORD before the scenario starts'}`,
+      '#  - no waits are needed: every step waits for its control to exist and for the program to go idle',
+      ...(options.data ? ['#  - one scenario run per Examples row; the first row holds the values that were recorded'] : []),
+      ...(!hasAssertion(options) ? [`#  - NO ASSERTION: this feature only performs the recorded steps and passes whenever they do not throw. ${options.allowNoAssertion ? 'Add one.' : 'It carries a TODO(converter) until you add one.'}`] : []),
+      ...this.warnings.map((w) => `#  - ${w.event !== undefined ? `event ${w.event}: ` : ''}${w.message}`),
     ];
-
-    if (pageMode) {
-      // ---- the pages file
-      const constants = this.constantsBlock(true);
-      const locators = this.locatorsBlock(true);
-      const pageWindows = this.windowOrder.filter((w) => w.controls.length > 0 || this.pagesUsed.includes(w));
-      const classes = pageWindows.map((w) => w.className);
-      const pageCode = pageWindows.flatMap((w) => [
-        '',
-        `/** The "${w.title}" window. */`,
-        `export class ${w.className} {`,
-        '  constructor(readonly app: DesktopApp) {}',
-        '',
-        '  /** The window itself. */',
-        '  get window(): WindowLocator {',
-        `    return LOCATORS.${w.key}(this.app);`,
-        '  }',
-        ...w.controls.flatMap((key) => ['', `  get ${key}(): DesktopLocator {`, `    return LOCATORS.${key}(this.app);`, '  }']),
-        '',
-        '  /** Waits until the window is on the screen. */',
-        `  async waitUntilDisplayed(timeout?: number): Promise<${w.className}> {`,
-        '    await this.window.waitFor({ timeout });',
-        '    return this;',
-        '  }',
-        '}',
-      ]);
-      // the page classes use the three types whenever there is a page
-      if (pageWindows.length > 0) {
-        this.usesApp = true;
-        this.usesWindowLocator = true;
-        if (pageWindows.some((w) => w.controls.length > 0)) this.usesLocator = true;
-      }
-      const pagesFile = `${pascal(base) || 'Recording'}Pages`;
-      const pagesCode = [
-        '// CONSTANTS and LOCATORS first: change a value or fix a locator once, here. Then one class per window - rename the classes and members to business terms, add methods.',
-        `// Generated from ${options.sourceName ?? 'a recording'} by sas-desktop-to-playwright (page-object mode).`,
-        ...(usesEnv ? ["import { loadEnv } from '@automation/referenced-automation-utils';"] : []),
-        ...this.typeImports(true),
-        '',
-        ...(usesEnv ? ['const env = loadEnv();', ''] : []),
-        ...constants,
-        ...locators,
-        ...pageCode.slice(1),
-        '',
-      ].join('\n');
-      const needsConstants = testLines.some((l) => l.includes('CONSTANTS.'));
-      const spec = [
-        ...specImports,
-        `import { ${[...(needsConstants ? ['CONSTANTS'] : []), ...this.pagesUsed.map((w) => w.className)].join(', ')} } from './pages/${pagesFile}';`,
-        '',
-        ...(options.data ? this.dataPreamble(dataFile) : []),
-        ...this.header(' (page-object mode)', usesEnv, `${pagesFile}.ts`),
-        ...retries,
-        ...testBlock,
-        '',
-      ].join('\n');
-      return this.result(spec, { pages: { fileName: `${pagesFile}.ts`, code: pagesCode, classes } });
-    }
-
-    const constants = this.constantsBlock(false);
-    const locators = this.mode === 'inline' ? [] : this.locatorsBlock(false);
-    const spec = [
-      ...specImports,
-      ...this.typeImports(),
+    const feature = [
+      ...header,
+      tag,
+      `Feature: Recorded: ${this.baseName()}`,
       '',
-      ...(usesEnvInSpec ? ['const env = loadEnv();', ''] : []),
-      ...(options.data ? this.dataPreamble(dataFile) : []),
-      ...constants,
-      ...locators,
-      ...this.header('', usesEnv),
-      ...retries,
-      ...testBlock,
+      ...(options.data ? [`  Scenario Outline: Recorded ${this.baseName()}`] : [`  Scenario: Recorded ${this.baseName()}`]),
+      ...given,
+      ...body,
+      ...assertion,
+      ...(options.data
+        ? ['', '    Examples:', `      | ${this.dataColumns.join(' | ')} |`, `      | ${this.dataColumns.map((c) => cell(this.dataRow[c] ?? '')).join(' | ')} |`]
+        : []),
       '',
     ].join('\n');
-    return this.result(spec, {});
-  }
-
-  private result(spec: string, extra: Pick<ConvertResult, 'pages'>): ConvertResult {
-    const todos = this.warnings.filter((w) => w.severity === 'todo').length;
     return {
-      spec,
-      ...extra,
-      ...(this.options.data ? { data: { fileName: `${safeName(this.baseName())}.data.csv`, rows: [this.dataRow] } } : {}),
+      feature,
+      ...(options.data ? { data: { columns: [...this.dataColumns], rows: [{ ...this.dataRow }] } } : {}),
       warnings: this.warnings,
       envVars: [...this.envVars],
       fixtureName: this.fixtureName,
       logon: this.logon,
-      hasAssertion: hasAssertion(this.options),
-      todos,
-      windows: this.windowOrder.map((w) => w.key),
+      hasAssertion: hasAssertion(options),
+      todos: this.warnings.filter((w) => w.severity === 'todo').length,
+      windows: this.windowOrder,
     };
   }
 }
 
-/** Converts a validated recording into a test. Throws only for options that make no sense; everything about the recording itself is a warning in the result. */
+/** Converts a validated recording into a feature. Throws only for options that make no sense; everything about the recording itself is a warning in the result. */
 export function convertRecording(recording: Recording, options: ConvertOptions = {}): ConvertResult {
-  if (options.data && options.inline) throw new Error('--data needs the CONSTANTS / LOCATORS objects: it cannot be combined with --inline');
-  for (const pattern of [options.expectWindow]) if (pattern !== undefined) new RegExp(pattern); // a bad pattern fails now, not in the generated test
+  for (const pattern of [options.expectWindow]) if (pattern !== undefined) new RegExp(pattern); // a bad pattern fails now, not when the feature runs
   return new Generator(recording, options).render();
 }

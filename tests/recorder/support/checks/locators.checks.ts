@@ -1,6 +1,9 @@
-import { expect, test } from '@playwright/test';
-import { isStableId, isStableName, planLocator, type Target } from '../../src/recorder';
-import { step, target, win } from './support/events';
+import { expect } from '@playwright/test';
+import { createCheckTest } from './registry';
+
+const test = createCheckTest('locators');
+import { isStableId, isStableName, planLocator, type Target } from '../../../../src/recorder';
+import { step, target, win } from '../events';
 
 const plan = (t: Target) => {
   const result = planLocator(t);

@@ -1,8 +1,11 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { expect, test } from '@playwright/test';
-import { looksSecretName, redactSource, secretKindOfEntry, secretKindOfName, SECRET_ENV_VAR, SECRET_WORDS, SECRET_WORDS_BY_KIND, type SecretKind } from '../../src/recorder';
-import { step, target } from './support/events';
+import { expect } from '@playwright/test';
+import { createCheckTest } from './registry';
+
+const test = createCheckTest('secrets');
+import { looksSecretName, redactSource, secretKindOfEntry, secretKindOfName, SECRET_ENV_VAR, SECRET_WORDS, SECRET_WORDS_BY_KIND, type SecretKind } from '../../../../src/recorder';
+import { step, target } from '../events';
 
 test.describe('what is a secret', () => {
   const secret: Array<[string, SecretKind]> = [
@@ -59,7 +62,7 @@ test.describe('what is a secret', () => {
 });
 
 test.describe('the PowerShell recorder knows the same words', () => {
-  const script = fs.readFileSync(path.resolve(__dirname, '..', '..', 'bridge', 'sas-desktop-bridge.ps1'), 'utf8');
+  const script = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', '..', 'bridge', 'sas-desktop-bridge.ps1'), 'utf8');
 
   test('its secret-word table is the TypeScript one (a word added on one side fails here until it is on the other)', () => {
     const fromScript: Record<string, string> = {};

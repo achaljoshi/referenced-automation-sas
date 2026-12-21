@@ -1,16 +1,15 @@
 #!/usr/bin/env node
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { csvUtils } from '@automation/referenced-automation-utils';
 import { RecordingFormatError, parseRecording, RECORDING_EXTENSION } from '../format';
 import { convertRecording, DEFAULT_TAG, DEFAULT_TEST_IMPORT, hasAssertion, type ConvertOptions, type FixtureChoice } from '../generator';
 
-export const CONVERT_USAGE = `sas-desktop-to-playwright - turn a recording of SAS Management Console / SAS Enterprise Guide into a Playwright test
+export const CONVERT_USAGE = `sas-desktop-to-playwright - turn a recording of SAS Management Console / SAS Enterprise Guide into a Gherkin feature
 
 Record first, then convert (inside this repo, after npm run build; note the -- before the arguments):
 
   node dist/recorder/cli/record.js --app eg --out recordings/run_project.sasrec.json
-  node dist/recorder/cli/convert.js recordings/run_project.sasrec.json --expect-text "NOTE: " --out tests/desktop-generated
+  node dist/recorder/cli/convert.js recordings/run_project.sasrec.json --expect-text "NOTE: " --out features/generated
 
 From a project that depends on this package the commands are linked into node_modules/.bin:
 
@@ -21,34 +20,29 @@ Usage:
   sas-desktop-to-playwright <file.sasrec.json | folder> [options]
 
 Options:
-  --out <file.ts|folder>   Where to write the spec(s): a .ts file name, or a folder (created if needed). Default: tests/desktop-generated.
-  --test-import <module>   Module the spec imports desktopTest (as test) and desktopExpect (as expect) from. Default: ${DEFAULT_TEST_IMPORT}.
-                           Point it at your own base test (a relative path) to add your project's fixtures.
-  --desktop-import <mod>   Module that exports DesktopApp, DesktopLocator and WindowLocator by those names (for example ../../src/desktop).
-                           Default: they are taken from the \`desktop\` namespace the package root exports.
-  --tag <tag>              Tag added to the test title. Default: ${DEFAULT_TAG}.
-  --name <text>            Base name of the test title, the pages file and the data file. Default: the recording's file name.
-  --inline                 Write locators and values where they are used. By default the test starts with CONSTANTS (every typed value; secrets
-                           as environment getters) and LOCATORS (every window and control, named once) and the steps only refer to them, so a
-                           changed input or screen is one edit at the top. Ignored with --page-objects.
-  --page-objects           One class per window or dialog, written to <out>/pages/<Name>Pages.ts (CONSTANTS and LOCATORS at its top),
-                           and a test that uses them.
-  --data                   Make every typed literal a column of <name>.data.csv and run one test per row (the first row holds what was recorded).
-  --expect-text <text>     An assertion: at the end this text must be on the screen (in the main window). Repeatable.
+  --out <file.feature|folder>   Where to write the feature(s): a .feature file name, or a folder (created if needed). Default: features/generated.
+  --test-import <module>   Kept for compatibility with the old spec converter: a feature has no imports, so this is ignored.
+  --desktop-import <mod>   Kept for compatibility with the old spec converter: a feature has no imports, so this is ignored.
+  --tag <tag>              Tag written above the Feature. Default: ${DEFAULT_TAG}.
+  --name <text>            Base name of the feature and scenario title. Default: the recording's file name.
+  --inline                 Kept for compatibility: a feature writes values and controls where they are used; there is no other shape. Ignored.
+  --page-objects           Kept for compatibility: a feature has no page objects. Ignored.
+  --data                   Make every typed literal a <column> of a Scenario Outline and add an Examples table (the first row holds what was recorded).
+  --expect-text <text>     An assertion: at the end this text must be on the screen (in the main window; for Enterprise Guide, in the program log). Repeatable.
   --expect-window <regex>  An assertion: at the end a window whose title matches this (case-insensitive) must be open.
-                           Without --expect-text or --expect-window a converted test has NO assertion (a recording only performs steps): it ends
-                           with a TODO and a guard that FAILS the test until you add one.
+                           Without --expect-text or --expect-window a converted feature has NO assertion (a recording only performs steps): it
+                           carries a TODO(converter) comment until you add one.
   --fixture <auto|app|loggedOn>
-                           The fixture the test asks for. app: smcApp / egApp - the program launched, NOT logged on (a recording that includes the
-                           logon). loggedOn: smcLoggedOn / egLoggedOn - logged on first. auto (default): app when the recording contains the logon
+                           Which session the scenario starts from. app: the program launched, NOT logged on (a recording that includes the
+                           logon). loggedOn: logged on first. auto (default): app when the recording contains the logon
                            dialog or a password was typed, loggedOn when it does not.
-  --allow-no-assertion     Leave the failing guard out (the TODO comment and the header note stay). For examples and spikes.
-  --no-line-comments       Do not add "// event N" trace comments.
-  --strict                 Exit 1 if anything needs a human: a TODO(manual) step, a control the recording only knows by screen position, or no
+  --allow-no-assertion     Leave the no-assertion TODO out of the count of things a human must do (the comment and the header note stay). For examples and spikes.
+  --no-line-comments       Do not add "# event N" trace comments.
+  --strict                 Exit 1 if anything needs a human: a TODO(converter) step, a control the recording only knows by screen position, or no
                            assertion option. Notes about what the converter did on purpose (a secret replaced by an environment read) do not count.
   -h, --help
 
-A recording never contains a password: the converted test reads secrets from the environment (SAS_PASSWORD, SAS_PIN, SAS_OTP, SAS_TOKEN, ...).
+A recording never contains a password: the converted feature reads secrets from the environment (SAS_PASSWORD, SAS_PIN, SAS_OTP, SAS_TOKEN, ...).
 NOT VERIFIED against the real programs: see docs/RECORD_AND_PLAY.md.
 `;
 
@@ -95,7 +89,7 @@ function parseArgs(argv: string[]): Options {
     else throw new Error(`unexpected argument ${arg}`);
   }
   if (!opts.input) throw new Error('missing the recording (a .sasrec.json file or a folder of them)');
-  if (opts.data && opts.inline) throw new Error('--data cannot be combined with --inline (the typed values have to live in the CSV file and CONSTANTS)');
+  // --data and --inline combine freely now: a feature has one shape, and --inline is kept only for compatibility.
   return opts;
 }
 
@@ -137,10 +131,10 @@ export function runConvertCli(argv: string[], io: CliIo = stdio): number {
     return 2;
   }
   if (files.length > 1 && opts.name) {
-    io.err('--name names one test: give one recording, not a folder\n');
+    io.err('--name names one feature: give one recording, not a folder\n');
     return 2;
   }
-  const outDir = opts.out && !opts.out.endsWith('.ts') ? opts.out : opts.out ? path.dirname(opts.out) : 'tests/desktop-generated';
+  const outDir = opts.out && !opts.out.endsWith('.feature') ? opts.out : opts.out ? path.dirname(opts.out) : 'features/generated';
   let attention = 0;
   let failed = false;
   for (const file of files) {
@@ -166,28 +160,22 @@ export function runConvertCli(argv: string[], io: CliIo = stdio): number {
       failed = true;
       continue;
     }
-    const specPath = files.length === 1 && opts.out.endsWith('.ts') ? opts.out : path.join(outDir, `${base}.spec.ts`);
-    fs.mkdirSync(path.dirname(specPath), { recursive: true });
-    fs.writeFileSync(specPath, result.spec);
-    io.out(`${label}  ->  ${specPath}\n`);
-    if (result.pages) {
-      const pagesPath = path.join(path.dirname(specPath), 'pages', result.pages.fileName);
-      fs.mkdirSync(path.dirname(pagesPath), { recursive: true });
-      fs.writeFileSync(pagesPath, result.pages.code);
-      io.out(`    pages: ${pagesPath} (${result.pages.classes.length} class(es): ${result.pages.classes.join(', ')})\n`);
-    }
+    const featurePath = files.length === 1 && opts.out.endsWith('.feature') ? opts.out : path.join(outDir, `${base}.feature`);
+    fs.mkdirSync(path.dirname(featurePath), { recursive: true });
+    fs.writeFileSync(featurePath, result.feature);
+    io.out(`${label}  ->  ${featurePath}\n`);
     if (result.data) {
-      const dataPath = path.join(path.dirname(specPath), result.data.fileName);
-      fs.writeFileSync(dataPath, csvUtils.toCsv(result.data.rows));
-      io.out(`    data:  ${dataPath} (${Object.keys(result.data.rows[0] ?? {}).length} column(s); add a row per case)\n`);
+      io.out(`    data:  a Scenario Outline with ${result.data.columns.length} column(s) (${result.data.columns.join(', ')}); add an Examples row per case\n`);
     }
     if (result.envVars.length > 0) io.out(`    reads from the environment: ${result.envVars.join(', ')}\n`);
     io.out(`    session fixture: ${result.fixtureName}${result.logon ? ' (the recording contains the logon; it runs once and is never retried)' : ''}\n`);
     for (const warning of result.warnings) io.out(`    ${warning.severity === 'todo' ? 'TODO ' : ''}${warning.event !== undefined ? `event ${warning.event}: ` : ''}${warning.message}\n`);
     attention += result.todos;
     if (!hasAssertion(opts)) {
-      attention += 1;
-      io.out(`    no assertion: ${opts.allowNoAssertion ? 'add one (TODO in the file)' : 'the test fails until you add one (use --expect-text or --expect-window to generate it)'}\n`);
+      // The no-assertion warning is already one of result.todos — unless it was allowed, in which case it
+      // drops to an info but still counts here: allowing the TODO is not the same as asserting something.
+      if (opts.allowNoAssertion) attention += 1;
+      io.out(`    no assertion: ${opts.allowNoAssertion ? 'add one (TODO in the file)' : 'the feature carries a TODO until you add one (use --expect-text or --expect-window to generate it)'}\n`);
     }
   }
   if (failed) return 1;
