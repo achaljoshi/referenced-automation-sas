@@ -1,3 +1,4 @@
+import { devices } from '@playwright/test';
 import { createPlaywrightConfig, loadEnv } from '@automation/referenced-automation-utils';
 import { defineBddConfig } from 'playwright-bdd';
 import { initRunContext } from './src/core';
@@ -11,14 +12,16 @@ import { desktopWorkerPlan } from './src/fixtures/parallelism';
 // SAS_RUN_ID so every Playwright worker of this run shares it. An id already in SAS_RUN_ID (a CI pipeline number) is kept.
 initRunContext();
 
+// This repo is BDD-only (see docs/BDD_CONVERSION.md): every test is a Gherkin scenario - there is no plain-spec project.
 // Gherkin features: `bddgen` turns the features and their step definitions into runnable tests in .features-gen/ (the npm scripts run
 // it first). Each folder is its own project, because the worker options that make a scenario what it is cannot change inside one:
-//   bdd             features/*.feature          the built-in stand-in desktop (the sample features and the four worked examples)
+//   bdd             features/*.feature + features/generated/*.feature   the built-in stand-in desktop (the sample features, the four
+//                   worked examples, the framework-internal and compliance features and the recorder-generated features)
 //   bdd-production  features/production         the stand-in declared as a PRODUCTION environment: read-only by construction
 //   bdd-real        features/real               the REAL programs, or the stand-in with SAS_DESKTOP_SIMULATOR=true; opt-in (SAS_REAL_TESTS)
 // `--project=bdd` runs only the first. They share the step vocabulary: src/bdd (shipped) and features/support (this repository's own).
 const bddTestDir = defineBddConfig({
-  features: 'features/*.feature',
+  features: ['features/*.feature', 'features/generated/*.feature'],
   steps: 'features/steps/*.ts',
   outputDir: '.features-gen/bdd',
 });
@@ -46,10 +49,14 @@ export default createPlaywrightConfig({
   dir: __dirname,
   name: '@automation/referenced-automation-sas',
   testTimeoutMs: 60_000,
-  overrides: plan.oneWorker ? { workers: 1, fullyParallel: false } : {},
-  extraProjects: [
-    { name: 'bdd', testDir: bddTestDir },
-    { name: 'bdd-production', testDir: bddProductionTestDir },
-    { name: 'bdd-real', testDir: bddRealTestDir },
-  ],
+  overrides: {
+    ...(plan.oneWorker ? { workers: 1, fullyParallel: false } : {}),
+    // Replace the factory's browser projects with the three BDD projects: they are the only projects (BDD-only repo),
+    // running on desktop Chromium - the same `use` they inherited from the factory's chromium project before.
+    projects: [
+      { name: 'bdd', testDir: bddTestDir, use: { ...devices['Desktop Chrome'] } },
+      { name: 'bdd-production', testDir: bddProductionTestDir, use: { ...devices['Desktop Chrome'] } },
+      { name: 'bdd-real', testDir: bddRealTestDir, use: { ...devices['Desktop Chrome'] } },
+    ],
+  },
 });

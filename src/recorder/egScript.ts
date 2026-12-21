@@ -1,9 +1,8 @@
-import { quote } from './names';
 import { redactSource, secretKindOfName, SECRET_ENV_VAR } from './secrets';
-import { DEFAULT_TAG, DEFAULT_TEST_IMPORT, NO_ASSERTION_TODO, type Warning } from './generator';
+import { DEFAULT_TAG, NO_ASSERTION_TODO, type Warning } from './generator';
 
 /**
- * Reads the script SAS Enterprise Guide writes for File > Schedule Project (VBScript) - or its PowerShell equivalent - and writes a test that does
+ * Reads the script SAS Enterprise Guide writes for File > Schedule Project (VBScript) - or its PowerShell equivalent - and writes a Gherkin feature that does
  * the same through the Enterprise Guide COM driver (src/desktop/apps/enterpriseGuide.ts): connect, SetActiveProfile, Open, Run, Save, Close, Quit.
  *
  * ASSUMED, from SAS's own documentation and community write-ups of that script (NOT checked against a generated script of the installed version):
@@ -12,8 +11,8 @@ import { DEFAULT_TAG, DEFAULT_TEST_IMPORT, NO_ASSERTION_TODO, type Warning } fro
  *   Set prj = app.Open("C:\Projects\Sales.egp", "")                    the second argument is empty
  *   prj.Run                                                            runs every item of the project (also prj.Save, prj.Close, app.Quit)
  *   prj.ContainerCollection.Item("Process Flow 1").Run                 runs one process flow, found by NAME (an index is not supported)
- * Anything else becomes `TODO(manual, line N)` in the test and fails --strict. Profile names (they identify a server) and anything that looks like a
- * password are never written into the test: they are read from the environment (SAS_EG_PROFILE, SAS_PASSWORD ...).
+ * Anything else becomes a `# TODO(manual, script line N)` comment in the feature and fails --strict. Profile names (they identify a server) and anything that looks like a
+ * password are never written into the feature: they are read from the environment (SAS_EG_PROFILE, SAS_PASSWORD ...).
  */
 
 export type ScriptKind = 'vbs' | 'ps1';
@@ -398,154 +397,115 @@ export function parseEgScript(text: string, kind: ScriptKind): ScriptParse {
   return { kind, steps: reader.steps, warnings: reader.warnings };
 }
 
-// ---------------------------------------------------------------------------------------------------------------------- the test
+// ---------------------------------------------------------------------------------------------------------------------- the feature
 
 export interface ImportOptions {
   /** For the header: the script this came from. */
   sourceName?: string;
   name?: string;
+  /** Kept for compatibility with the old spec importer: a feature has no imports, so this is ignored. */
   testImport?: string;
-  /** Module exporting `SasEnterpriseGuide` by that name (for example `../../src/desktop`). Default: taken from the `desktop` namespace the package root exports. */
+  /** Kept for compatibility with the old spec importer: a feature has no imports, so this is ignored. */
   desktopImport?: string;
   tag?: string;
-  /** The fixture that provides the DesktopSession. Default `desktopSession`. */
+  /** Kept for compatibility with the old spec importer: the COM session is the vocabulary's own fixture. Ignored. */
   sessionFixture?: string;
-  /** The test also fails when a program ended with warnings (by default only errors fail it). */
+  /** The feature's assertion also covers programs that ended with warnings (by default only errors). */
   failOnWarnings?: boolean;
-  /** Leave the failing guard out when the script runs nothing (so there is nothing to assert). */
+  /** Leave the no-assertion TODO out of the count of things a human must do when the script runs nothing (the comment stays). */
   allowNoAssertion?: boolean;
-  /** Default progId when SAS_EG_PROGID is not set: the version in the script (default true). */
+  /** Add a `# script line N` comment before each step. Default true. */
   lineComments?: boolean;
 }
 
 export interface ImportResult {
-  code: string;
+  /** The feature file. */
+  feature: string;
   warnings: Warning[];
   envVars: string[];
-  /** Items that need a human: TODO steps and a missing assertion. */
+  /** Items that need a human: TODO(manual) steps, the assertion gap and a missing assertion. */
   todos: number;
-  /** The script runs something, so the test asserts that no program ended with an error. */
+  /** The script runs something, so the feature asserts that the run reported programs. */
   hasAssertion: boolean;
 }
+
+/** A value inside a double-quoted Gherkin string. */
+// Same rule as the recording converter's gherkin(): only the double quote is escaped — the Cucumber
+// {string} type unescapes \" but passes backslashes through, so paths keep their single backslashes.
+const gherkin = (value: string): string => value.replace(/"/g, '\\"').replace(/\r/g, '\\r').replace(/\n/g, '\\n');
 
 export function importEgScript(text: string, options: ImportOptions = {}, fileName = ''): ImportResult {
   const kind = detectKind(text, fileName || options.sourceName || '');
   const parsed = parseEgScript(text, kind);
   const warnings = [...parsed.warnings];
   const envVars = new Set<string>();
-  const constants: Array<{ key: string; code: string; getter: boolean }> = [];
-  const constant = (key: string, code: string, getter: boolean): string => {
-    const found = constants.find((c) => c.key === key && c.code === code);
-    if (found) return `CONSTANTS.${found.key}`;
-    let name = key;
-    for (let n = 2; constants.some((c) => c.key === name); n++) name = `${key}${n}`;
-    constants.push({ key: name, code, getter });
-    return `CONSTANTS.${name}`;
-  };
-  const env = (name: string, fallback?: string) => {
-    envVars.add(name);
-    return fallback === undefined ? `env.get(${quote(name)})` : `env.get(${quote(name)}, ${quote(fallback)})`;
-  };
-  const valueCode = (v: Value, key: string, envName?: string): string => (v.kind === 'env' ? constant(key, env(v.name), true) : envName ? constant(key, env(envName), true) : constant(key, quote(v.value), false));
-
-  const trace = (line: number) => (options.lineComments === false ? '' : ` // script line ${line}`);
+  const trace = (line: number) => (options.lineComments === false ? [] : [`    # script line ${line}`]);
   const body: string[] = [];
   const connect = parsed.steps.find((s) => s.kind === 'connect') as Extract<ScriptStep, { kind: 'connect' }> | undefined;
   const profile = parsed.steps.find((s) => s.kind === 'profile') as Extract<ScriptStep, { kind: 'profile' }> | undefined;
-  const connectOptions: string[] = [];
-  if (connect) connectOptions.push(`progId: ${constant('progId', env('SAS_EG_PROGID', connect.progId), true)}`);
-  if (profile) connectOptions.push(`profile: ${valueCode(profile.value, 'profile', 'SAS_EG_PROFILE')}`);
-  let declared = false;
+  if (connect) envVars.add('SAS_EG_PROGID');
+  if (profile) envVars.add(profile.value.kind === 'env' ? profile.value.name : 'SAS_EG_PROFILE');
   let runs = 0;
   for (const step of parsed.steps) {
     switch (step.kind) {
       case 'connect':
       case 'profile':
       case 'quit':
-        break; // connect and profile are in the connect call; quit is in the finally block
+        break; // connect and profile are the COM session's own settings (noted in the header); quit is the fixture's teardown
       case 'open':
-        body.push(`await eg.openProject(${constant('project', quote((step.path as { value: string }).value), false)});${trace(step.line)}`);
+        body.push(...trace(step.line), `    When I open the Enterprise Guide project "${gherkin((step.path as { value: string }).value)}"`);
         break;
       case 'run':
-        body.push(`${declared ? '' : 'let '}statuses = await eg.runProject();${trace(step.line)}`);
-        declared = true;
+        body.push(...trace(step.line), '    When I run the project');
         runs++;
         break;
       case 'runFlow':
-        body.push(`await eg.runProcessFlow(${constant('processFlow', quote((step.name as { value: string }).value), false)});${trace(step.line)}`);
-        body.push(`${declared ? '' : 'let '}statuses = await eg.programStatuses();${trace(step.line)}`);
-        declared = true;
+        body.push(...trace(step.line), `    When I run the process flow "${gherkin((step.name as { value: string }).value)}"`);
         runs++;
         break;
       case 'save':
-        body.push(`await eg.saveProject();${trace(step.line)}`);
+        body.push(...trace(step.line), '    When I save the project');
         break;
       case 'close':
-        body.push(`await eg.closeProject();${trace(step.line)}`);
+        body.push(...trace(step.line), '    When I close the project');
         break;
       case 'todo':
-        body.push(`// TODO(manual, script line ${step.line}): ${step.source}`, `//   ${step.reason}`);
+        body.push(...trace(step.line), `    # TODO(manual, script line ${step.line}): ${step.source}`, `    #   ${step.reason}`);
         break;
     }
   }
   const hasAssertion = runs > 0;
-  const bad = options.failOnWarnings ? "['Error', 'Warning']" : "['Error']";
-  const assertion = hasAssertion
-    ? [
-        `const failed = statuses.filter((s) => ${bad}.includes(s.status));`,
-        `expect(failed.map((s) => \`\${s.name}: \${s.status}\`), ${quote(`programs that ended with ${options.failOnWarnings ? 'errors or warnings' : 'errors'}`)}).toEqual([]);`,
-      ]
-    : [
-        `// ${NO_ASSERTION_TODO}`,
-        '// The script does not run anything, so there is no program status to check. Add a check of what the test should prove.',
-        'void expect; // delete this line once you use expect(...)',
-        ...(options.allowNoAssertion ? [] : [`throw new Error(${quote(`add an assertion: ${NO_ASSERTION_TODO}`)});`]),
-      ];
-  const todos = warnings.filter((w) => w.severity === 'todo').length + (hasAssertion ? 0 : 1);
+  const assertion: string[] = [];
+  if (hasAssertion) {
+    assertion.push('    Then the run reported at least one program');
+    assertion.push(`    # TODO(converter): the script's assertion - no program ended with ${options.failOnWarnings ? 'an error or a warning' : 'an error'} - has no step equivalent: the vocabulary checks a program BY NAME, and the script does not name the programs it runs. Add a "the program ... finished without errors" step per program.`);
+    warnings.push({ severity: 'todo', message: `the assertion that no program ended with ${options.failOnWarnings ? 'an error or a warning' : 'an error'} has no step equivalent for unnamed programs (left as a TODO)` });
+  } else {
+    assertion.push(`    # ${NO_ASSERTION_TODO}`, '    # The script does not run anything, so there is no program status to check. Add a check of what the feature should prove.');
+    warnings.push({ severity: options.allowNoAssertion ? 'info' : 'todo', message: 'no assertion: the script runs nothing, so there is nothing to check yet' });
+  }
+  const todos = warnings.filter((w) => w.severity === 'todo').length;
   const base = options.name ?? (options.sourceName ? options.sourceName.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '') : 'schedule');
-  const title = `eg schedule script: ${base} ${options.tag ?? DEFAULT_TAG}`;
-  const session = options.sessionFixture ?? 'desktopSession';
-  const driver = options.desktopImport ? 'SasEnterpriseGuide' : 'desktop.SasEnterpriseGuide';
-  const usesEnv = envVars.size > 0;
   const header = [
-    '/**',
-    ` * Converted from ${options.sourceName ?? 'an Enterprise Guide schedule script'} (${kind === 'vbs' ? 'VBScript' : 'PowerShell'}) by sas-eg-import-script.`,
-    ' * Review before committing:',
-    ' *  - it drives Enterprise Guide through its automation object model (COM), no window is clicked; it needs Enterprise Guide installed on this machine',
-    ...(usesEnv ? [` *  - reads ${[...envVars].join(', ')} from the environment (.env.<name> / CI variables); none of those values is stored here`] : []),
-    ' *  - quit() is in a finally block, so a failed run still closes Enterprise Guide (a Quit in the script is covered by it)',
-    ...(hasAssertion ? [` *  - the script's own success test was "it ran"; this test asserts that no program ended with ${options.failOnWarnings ? 'an error or a warning' : 'an error'} (status read through the object model)`] : [' *  - NO ASSERTION: the script runs nothing, so there is nothing to check yet'] ),
-    ' *  - the object model members are those of SAS\'s own schedule script and have NOT been checked against your installation (see EG_COM in src/desktop/apps/enterpriseGuide.ts)',
-    ...warnings.map((w) => ` *  - ${w.event !== undefined ? `script line ${w.event}: ` : ''}${w.message}`),
-    ' */',
+    `# Converted from ${options.sourceName ?? 'an Enterprise Guide schedule script'} (${kind === 'vbs' ? 'VBScript' : 'PowerShell'}) by sas-eg-import-script.`,
+    '# Review before committing:',
+    '#  - it drives Enterprise Guide through its automation object model (COM), no window is clicked; it needs Enterprise Guide installed on this machine',
+    ...(envVars.size > 0 ? [`#  - reads ${[...envVars].join(', ')} from the environment (.env.<name> / CI variables); none of those values is stored here`] : []),
+    '#  - Enterprise Guide is quit by the fixture at the end of the scenario, pass or fail (a Quit in the script is covered by it)',
+    ...(hasAssertion ? [`#  - the script's own success test was "it ran"; this feature asserts that the run reported programs, and carries a TODO(converter) for the per-program error check`] : ['#  - NO ASSERTION: the script runs nothing, so there is nothing to check yet']),
+    '#  - the object model members are those of SAS\'s own schedule script and have NOT been checked against your installation (see EG_COM in src/desktop/apps/enterpriseGuide.ts)',
+    ...warnings.map((w) => `#  - ${w.event !== undefined ? `script line ${w.event}: ` : ''}${w.message}`),
   ];
-  const connectCall = `await ${driver}.connect(${session}${connectOptions.length > 0 ? `, { ${connectOptions.join(', ')} }` : ''})`;
-  const code = [
-    `import { desktopTest as test, desktopExpect as expect } from ${quote(options.testImport ?? DEFAULT_TEST_IMPORT)};`,
-    ...(usesEnv ? ["import { loadEnv } from '@automation/referenced-automation-utils';"] : []),
-    options.desktopImport ? `import { SasEnterpriseGuide } from ${quote(options.desktopImport)};` : "import { desktop } from '@automation/referenced-automation-sas';",
-    '',
-    ...(usesEnv ? ['const env = loadEnv();', ''] : []),
-    ...(constants.length > 0
-      ? [
-          '/** What the script used: the object model version, the profile and the project. Change a value here and the test follows. Profiles come from the environment. */',
-          'const CONSTANTS = {',
-          ...constants.flatMap((c) => (c.getter ? [`  get ${c.key}() {`, `    return ${c.code};`, '  },'] : [`  ${c.key}: ${c.code},`])),
-          '};',
-          '',
-        ]
-      : []),
+  const feature = [
     ...header,
-    `test(${quote(title)}, async ({ ${session} }) => {`,
-    `  const eg = ${connectCall};`,
-    '  try {',
-    ...body.map((l) => `    ${l}`),
-    ...assertion.map((l) => `    ${l}`),
-    '  } finally {',
-    '    await eg.quit();',
-    '  }',
-    '});',
+    options.tag ?? DEFAULT_TAG,
+    `Feature: EG schedule script: ${base}`,
+    '',
+    `  Scenario: EG schedule script: ${base}`,
+    '    Given SAS Enterprise Guide is available through its automation interface',
+    ...body,
+    ...assertion,
     '',
   ].join('\n');
-  return { code, warnings, envVars: [...envVars], todos, hasAssertion };
+  return { feature, warnings, envVars: [...envVars], todos, hasAssertion };
 }

@@ -1,6 +1,6 @@
 # Security model of the SAS automation core
 
-For a security reviewer. Covers `src/core` (policy, credentials, logon guard, audit, clean-up, health gate) and `src/process` (the command-line driver). The design decisions are in [ADR 0001](adr/0001-sas-automation-architecture.md); every setting is documented in `.env.example` (the one authoritative reference; `tests/envDocs.spec.ts` keeps it in step with the code).
+For a security reviewer. Covers `src/core` (policy, credentials, logon guard, audit, clean-up, health gate) and `src/process` (the command-line driver). The design decisions are in [ADR 0001](adr/0001-sas-automation-architecture.md); every setting is documented in `.env.example` (the one authoritative reference; the compliance scenarios in `features/framework-compliance.feature` keep it in step with the code).
 
 **Principle.** Anything a command-line tool or a COM object can do is done that way: the command-line and COM routes come first. GUI automation (UI Automation against SAS Management Console or Enterprise Guide) exists only for tests about the GUI itself or tasks with no API. Every route, GUI included, passes the same gate below.
 

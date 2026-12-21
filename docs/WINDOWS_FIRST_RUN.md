@@ -8,7 +8,7 @@ In PowerShell:
 
 - an environment variable is set with `$env:NAME = "value"` and removed with `Remove-Item Env:NAME`; `set NAME=value` (cmd.exe) does nothing there;
 - list what is set with `Get-ChildItem Env:SAS_*`: **a variable set in your shell wins over every `.env` file**, which is the first thing to look at when a value "does not take";
-- paths to tests use **forward slashes** after `npx playwright test` (`tests/real/conformance.spec.ts`): a backslash path gives `No tests found`;
+- paths to tests use **forward slashes** after `npx playwright test` (`features/real/conformance.feature`): a backslash path gives `No tests found`;
 - inside this repo the tools run through npm (`npm run doctor`); the `npx sas-desktop-inspect` name exists only in projects that depend on this package.
 
 ## 0. What you need
@@ -78,7 +78,7 @@ Every control is printed with its name, automation id, type, class and a locator
 
 ```powershell
 npm run try:simulator                                      # the examples on the stand-in: what a green run looks like (no SAS needed)
-npm run test:conformance                                   # real machine: no login, nothing is changed (tests/real/conformance.spec.ts)
+npm run test:conformance                                   # real machine: no login, nothing is changed (features/real/conformance.feature)
 npm run test:real-samples                                  # real machine: the three read-only sample tests (command line, Management Console, Enterprise Guide)
 npm run test:real-smoke                                    # real machine: log on, look, leave (read-only)
 npx playwright test -g "User Manager"                      # one test, by part of its title
@@ -95,7 +95,7 @@ To run your own test against the real programs, use `desktopTest` from `src/fixt
 
 | Message | What to do |
 |---|---|
-| every real test is skipped: `the tests of the real SAS programs only run when asked for` | `npx playwright test tests/real/...` (or `--project=bdd-real`) was run directly | use `npm run test:conformance`, `npm run test:real-samples` or `npm run test:real-smoke`, or set `$env:SAS_REAL_TESTS = "true"` first |
+| every real test is skipped: `the tests of the real SAS programs only run when asked for` | `npx playwright test --project=bdd-real ...` was run directly | use `npm run test:conformance`, `npm run test:real-samples` or `npm run test:real-smoke`, or set `$env:SAS_REAL_TESTS = "true"` first |
 | `REFUSED by safety policy rule "unknown-environment"` | declare the environment in `env/sas-environments.json` |
 | `REFUSED by safety policy rule "outside-namespace"` | name what the test creates or runs with `run.ns(...)` (`AUTO_<runId>_...`), or deliberately set `SAS_ALLOW_OUTSIDE_NAMESPACE=true` with a written `SAS_ALLOW_OUTSIDE_NAMESPACE_REASON` (it goes to the audit log) |
 | `REFUSED by safety policy rule "prod-read-only"` | run it against a nonprod environment; nothing allows a change in production |
