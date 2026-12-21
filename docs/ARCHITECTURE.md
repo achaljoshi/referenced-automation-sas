@@ -59,7 +59,7 @@ flowchart TB
 | Pre-flight health gate | `src/core/health.ts`; `src/fixtures/preflight.ts` (once per worker) |
 | Isolation and clean-up | `src/core/cleanup.ts`; `src/fixtures/cleanup.ts` (after the test, pass or fail) |
 | One desktop = one worker | `src/fixtures/parallelism.ts`; `playwright.config.ts`; the `desktopHost` fixture |
-| Honest verification | Stand-ins (`src/desktop/fakeDesktop.ts`, `fakeApps.ts`, `standInBridge.ts`); NOT VERIFIED labels; `tests/real/` and `features/real/` for a real machine |
+| Honest verification | Stand-ins (`src/desktop/fakeDesktop.ts`, `fakeApps.ts`, `standInBridge.ts`); NOT VERIFIED labels; `features/real/` for a real machine |
 
 ## How a test reaches SAS
 

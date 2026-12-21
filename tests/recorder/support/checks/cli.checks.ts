@@ -59,7 +59,7 @@ test.describe('sas-desktop-to-playwright', () => {
     expect(fs.existsSync(file)).toBe(true);
     expect(fs.existsSync(path.join(dir, 'nested', 'pages'))).toBe(false);
     expect(fs.existsSync(path.join(dir, 'nested', 'flow.data.csv'))).toBe(false);
-    expect(result.out).toMatch(/data:  a Scenario Outline with 2 column\(s\) \(fileName, mainFlowItem\); add an Examples row per case/);
+    expect(result.out).toMatch(/data: {2}a Scenario Outline with 2 column\(s\) \(fileName, mainFlowItem\); add an Examples row per case/);
     const feature = fs.readFileSync(file, 'utf8');
     expect(feature).toContain('@nightly');
     expect(feature).toContain('Scenario Outline: Recorded flow');

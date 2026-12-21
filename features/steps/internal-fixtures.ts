@@ -186,7 +186,7 @@ When('I run the nested fixture spec {string}', ({}, key: string) => {
   try {
     fs.writeFileSync(file, source);
     const cli = path.join(repoRoot, 'node_modules', 'playwright', 'cli.js');
-    const run = spawnSync(process.execPath, [cli, 'test', path.relative(repoRoot, file), '--project=chromium', '--reporter=json'], {
+    const run = spawnSync(process.execPath, [cli, 'test', path.relative(repoRoot, file), '--config', 'tests/support/nested-fixtures.config.ts', '--project=chromium', '--reporter=json'], {
       cwd: repoRoot,
       encoding: 'utf8',
       env: { ...process.env, CI: '' },
@@ -209,6 +209,7 @@ When('I run the nested fixture spec {string}', ({}, key: string) => {
           const status = outcome === 'expected' || outcome === 'flaky' ? 'passed' : outcome === 'skipped' ? 'skipped' : last.status;
           nestedResults?.set(spec.title, {
             status,
+            // eslint-disable-next-line no-control-regex
             errors: (last.errors ?? []).map((e: { message: string }) => e.message.replace(/\u001b\[[0-9;]*m/g, '')),
           });
         }

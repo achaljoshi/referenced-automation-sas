@@ -5,6 +5,7 @@
 # The headline production read-only rules are also exercised end-to-end by features/example_04_safety_policy.feature
 # and features/production/production.feature; the scenarios here are the unit-level rules behind them (every
 # safetyPolicy.spec.ts test was converted - see the conversion report for the line-by-line check).
+@internal-core
 Feature: Policy and safety - credentials, environments, logon guard, platform and the safety policy
 
   # ---- reading the personal login (credentials.spec.ts) ----

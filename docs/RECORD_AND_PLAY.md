@@ -303,6 +303,7 @@ app.Quit
 | `prj.ContainerCollection.Item("Process Flow 1").Run` | `When I run the process flow "Process Flow 1"` (by **name**; an index is a TODO) |
 | `prj.Save`, `prj.Close` | `When I save the project`, `When I close the project` |
 | `app.Quit` | covered by the fixture teardown, so a failed run still closes Enterprise Guide |
+| `--session-fixture <name>` | Kept for compatibility with the old spec importer: the COM session is the step vocabulary's own fixture. Ignored. |
 | variables holding text, `&` / `+` joins, comments, line continuations, `:` / `;` separators, UTF-16 files | followed |
 | a variable named like a secret (`password = "..."`) | its literal is dropped; copied source lines have their string literals redacted |
 

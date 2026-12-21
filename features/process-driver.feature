@@ -2,6 +2,7 @@
 # secrets, timeouts and the process tree, the guard/audit on every call, and arguments built from an option table.
 # Converted from tests/process/processDriver.spec.ts and tests/process/batchToolRunner.spec.ts via the internal
 # steps in features/steps/internal-core.ts, using the same fake batch tool (tests/process/support/fake-batch-tool.js).
+@internal-core
 Feature: Process driver and batch tool runner
 
   # ---- arguments from the option table (batchToolRunner.spec.ts) ----

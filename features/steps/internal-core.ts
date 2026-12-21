@@ -106,8 +106,10 @@ const W: World = { dir: '', error: undefined, text: '', texts: [], value: undefi
 
 // The plain specs ran under useCleanSasEnv(): ConfigReader falls back to process.env, and the bdd fixtures publish
 // stand-in SAS_* values (SAS_USER/SAS_PASSWORD, the run's SAS_RUN_ID), which would silently change these results.
+// Scoped to this group's features (@internal-core): an unscoped hook would also clear the fixture-published
+// SAS_* values for every OTHER feature in the project (the generated features interpolate {{env:SAS_*_PROFILE}}).
 let savedEnv: Record<string, string | undefined> = {};
-Before(async () => {
+Before({ tags: '@internal-core' }, async () => {
   savedEnv = {};
   for (const key of Object.keys(process.env)) {
     if (key.startsWith('SAS_')) {
@@ -124,7 +126,7 @@ Before(async () => {
   W.flag = false;
   W.data = {};
 });
-After(async () => {
+After({ tags: '@internal-core' }, async () => {
   for (const key of Object.keys(process.env)) if (key.startsWith('SAS_') && !(key in savedEnv)) delete process.env[key];
   for (const [key, value] of Object.entries(savedEnv)) if (value !== undefined) process.env[key] = value;
   clearRegisteredSecrets();

@@ -2,6 +2,7 @@
 # namespace, correlation id, evidence). Converted from tests/core/audit.spec.ts, tests/core/cleanup.spec.ts and
 # tests/core/runContext.spec.ts via the internal steps in features/steps/internal-core.ts, which call src/core
 # directly because these are the library's own guard rails, not a desktop flow.
+@internal-core
 Feature: Run lifecycle - audit record, clean-up and run context
 
   # ---- the audit record (audit.spec.ts) ----

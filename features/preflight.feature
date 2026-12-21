@@ -1,6 +1,7 @@
 # Pre-flight: runPreflight, the Driver/BaseDriver contract, and the core health checks. Converted from
 # tests/core/health.spec.ts (the health/runPreflight part only; the fixture-level preflight scenarios live in
 # features/preflight-fixtures.feature) via the internal steps in features/steps/internal-core.ts.
+@internal-core
 Feature: Pre-flight - runPreflight, drivers and the core health checks
 
   Scenario: All green returns a table with every check

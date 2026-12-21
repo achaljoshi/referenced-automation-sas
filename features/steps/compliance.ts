@@ -234,8 +234,13 @@ Then('every step of every feature matches exactly one registered step', () => {
       if (inDocstring) continue;
       const m = /^\s*(?:Given|When|Then|And|But)\s+(.*\S)\s*$/.exec(line);
       if (!m) continue;
-      const text = (m[1] as string).replace(/<[a-zA-Z]+>/g, 'x');
-      const hits = all.filter((s) => (s.pattern.startsWith('/') ? new RegExp(s.pattern.slice(1, s.pattern.lastIndexOf('/'))).test(text) : matches(s.pattern, text)));
+      const raw = m[1] as string;
+      const text = raw.replace(/<[a-zA-Z]+>/g, 'x');
+      const hitsFor = (t: string) => all.filter((s) => (s.pattern.startsWith('/') ? new RegExp(s.pattern.slice(1, s.pattern.lastIndexOf('/'))).test(t) : matches(s.pattern, t)));
+      // A step whose text literally contains <PLACEHOLDER> (e.g. .env.<ENV>.local) matches its registered
+      // pattern as written; outline placeholders are matched after the <...> -> x substitution.
+      const rawHits = hitsFor(raw);
+      const hits = rawHits.length > 0 ? rawHits : hitsFor(text);
       expect(hits.length, `${file}: "${text}" matches ${hits.length} steps`).toBe(1);
       checked++;
     }
@@ -860,7 +865,7 @@ Then('the Windows first run guide is in PowerShell syntax and walks through ever
   for (const [file, text] of Object.entries({ 'README.md': readme, 'docs/WINDOWS_FIRST_RUN.md': firstRun })) {
     for (const needle of [
       '.\\scripts\\setup.bat', '--local', '$env:', 'Remove-Item Env:', 'npm run build', 'npm run doctor', 'npm run inspect -- --app smc', 'npm run try:simulator', 'forward slashes',
-      'Java Access Bridge', 'jabswitch -enable', 'restart', 'interactive', 'Copy-Item .env.local.example .env.qa.local', 'npx playwright test -g', 'show-report', 'tests/real/conformance.spec.ts',
+      'Java Access Bridge', 'jabswitch -enable', 'restart', 'interactive', 'Copy-Item .env.local.example .env.qa.local', 'npx playwright test -g', 'show-report', 'features/real/conformance.feature',
       'npm run test:real-smoke', 'npm run test:conformance', 'npm run test:real-samples', 'SAS_REAL_TESTS', 'sas-environments.json', 'SAS_LOGON_FAILURE_COOLDOWN_MIN', 'NOT VERIFIED',
     ])
       expect(text, `${file}: ${needle}`).toContain(needle);
@@ -954,7 +959,7 @@ Then('the CHANGELOG records it under Unreleased, flagged NOT VERIFIED', () => {
 
 Then('the contributing guide states the rules of this repo', () => {
   const contributing = envRead('CONTRIBUTING.md');
-  for (const needle of ['SAS Viya is out of scope', 'command line > COM > screens', 'policy gate', '.env.example', 'tests/bdd/vocabulary.spec.ts', 'bridge:hash', 'NOT VERIFIED', 'automation-framework-audit']) expect(contributing, needle).toContain(needle);
+  for (const needle of ['SAS Viya is out of scope', 'command line > COM > screens', 'policy gate', '.env.example', 'features/framework-compliance.feature', 'bridge:hash', 'NOT VERIFIED', 'automation-framework-audit']) expect(contributing, needle).toContain(needle);
 });
 
 Then('SECURITY.md covers every section a security reviewer looks for and names every rule of the safety policy', () => {
@@ -1241,7 +1246,7 @@ Then('every command-line option of the three recorder commands is documented, an
   const real = flags(usage);
   const documented = flags(recorderDocs);
   // Playwright's own options and the environment-variable example appear in commands
-  const foreign = new Set(['--workers', '--grep', '--min', '--help']);
+  const foreign = new Set(['--workers', '--grep', '--min', '--help', '--project']);
   expect([...real].filter((f) => !documented.has(f) && f !== '--help').sort(), 'in the usage text but not in the docs').toEqual([]);
   expect([...documented].filter((f) => !real.has(f) && !foreign.has(f)).sort(), 'in the docs but not in the usage text').toEqual([]);
 });

@@ -92,7 +92,7 @@ In PowerShell an environment variable is set with `$env:NAME = "value"` and remo
    ```powershell
    npm run try:simulator
    ```
-6. **Run the real programs, on purpose.** The tests of the real programs only run when asked for, so a plain `npm test` never opens SAS or types a login. Conformance first (`tests/real/conformance.spec.ts`: no login, nothing is changed), then the [sample tests](#sample-tests-for-a-machine-with-sas), then the read-only smoke tests:
+6. **Run the real programs, on purpose.** The tests of the real programs only run when asked for, so a plain `npm test` never opens SAS or types a login. Conformance first (`features/real/conformance.feature`: no login, nothing is changed), then the [sample tests](#sample-tests-for-a-machine-with-sas), then the read-only smoke tests:
    ```powershell
    npm run test:conformance
    npm run test:real-samples
@@ -116,8 +116,8 @@ The exact messages people saw (more in [`docs/DESKTOP_SAS.md`](docs/DESKTOP_SAS.
 | `'tsc' is not recognized as an internal or external command` (and there is no `node_modules` folder) | the install did not run or failed | `.\scripts\setup.bat` (`.\scripts\setup.bat --local` without a registry), read its first error |
 | `Cannot find module '...\dist\desktop\cli\inspect.js'` | the project was not built | `npm run build` first |
 | `Illegal characters in path` for `*.tgz` (from `npm run clean`, `create-package`) | an old clean script passed the pattern `*.tgz` to the OS; fixed (`rimraf --glob`) | update to the current version of the repo |
-| `No tests found` | a Windows path with backslashes after `playwright test` | `npx playwright test tests/real/conformance.spec.ts` (forward slashes) or `-g "<part of the title>"` |
-| every real test is skipped: `the tests of the real SAS programs only run when asked for` | `npx playwright test tests/real/...` (or `--project=bdd-real`) run directly | use `npm run test:conformance`, `npm run test:real-samples` or `npm run test:real-smoke`, or set `$env:SAS_REAL_TESTS = "true"` first |
+| `No tests found` | a Windows path with backslashes after `playwright test` | `npm run test:conformance` or `npx playwright test --project=bdd-real features/real/conformance.feature` (forward slashes) |
+| every real test is skipped: `the tests of the real SAS programs only run when asked for` | `npx playwright test --project=bdd-real ...` run directly | use `npm run test:conformance`, `npm run test:real-samples` or `npm run test:real-smoke`, or set `$env:SAS_REAL_TESTS = "true"` first |
 | `error TS5108: Option 'moduleResolution=node10' has been removed` in `tsconfig.json` | TypeScript 7 removed `moduleResolution: "node"` (nothing to do with the Node.js version) | `tsconfig.json` uses `"module": "node16"` and `"moduleResolution": "node16"` (same compiled output): update the repo, or change those two lines by hand |
 | `The SAS desktop programs run on Windows: this test was skipped, not run` | started on macOS or Linux without the stand-in | use a Windows machine, `SAS_DESKTOP_TRANSPORT=remote`, or `SAS_DESKTOP_SIMULATOR=true` |
 | `N of M pre-flight check(s) are red; no test was started.` | the gate found a problem before the first test | read the table and the "what to do" line of each red check; `SAS_PREFLIGHT=false` only to see one test fail on its own |
@@ -368,7 +368,7 @@ Which SAS environments exist, their kind (`nonprod` or `prod`) and the hosts a d
 
 ## Configuration reference
 
-Every environment variable this repo reads, in the order of [`.env.example`](.env.example) - which is the full reference. `tests/envDocs.spec.ts` fails when this table, `.env.example`, `.env.local.example` and the code disagree.
+Every environment variable this repo reads, in the order of [`.env.example`](.env.example) - which is the full reference. The compliance scenarios in `features/framework-compliance.feature` fail when this table, `.env.example`, `.env.local.example` and the code disagree.
 
 Settings are looked up in this order (the first one found wins): a real environment variable (PowerShell: `$env:NAME = "value"`, undo with `Remove-Item Env:NAME`) -> `.env.<ENV>.local` (git-ignored, **secrets**) -> `.env.<ENV>` (committed, no secrets) -> `.env`. `ENV` picks the files (default `qa`). A value with `#`, `$` or spaces must be in double quotes (`SAS_PASSWORD="my#pass word"`): an unquoted `#` starts a comment and cuts the password. A file named just `.env.local` is **not** read: use `.env.<ENV>.local`. The logger variables (`LOG_*`) are read from the real environment only.
 
@@ -541,7 +541,7 @@ Same as the other repos in this family: VS Code prompts for recommended extensio
 | `npm run test:bdd` | The Gherkin features only, in the three `bdd` projects (parallel workers; ends with the minimum-executed gate) |
 | `npm run test:smoke` / `npm run test:regression` | The `@smoke` / `@regression` tagged tests |
 | `npm run test:ci` | What the pipeline runs: everything, then `scripts/min-executed.js`: the run **fails when fewer tests executed than expected** and prints how many were skipped and why |
-| `npm run test:conformance` | **Real machine, on purpose:** the checks that need no login (`tests/real/conformance.spec.ts`); sets `SAS_REAL_TESTS=true` |
+| `npm run test:conformance` | **Real machine, on purpose:** the checks that need no login (`features/real/conformance.feature`); sets `SAS_REAL_TESTS=true` |
 | `npm run test:real-samples` | **Real machine, on purpose:** the three read-only [samples](#sample-tests-for-a-machine-with-sas) (`features/real/sample_*.feature`; the launcher generates them first); sets `SAS_REAL_TESTS=true` |
 | `npm run test:real-smoke` | **Real machine, on purpose:** log on, look, leave (`features/real/smoke.feature`; read-only); sets `SAS_REAL_TESTS=true` |
 | `npm run try:simulator` | The worked examples (`features/example_*.feature`) on the stand-in |
@@ -556,6 +556,6 @@ The compliance scenarios in `features/framework-compliance.feature` keep [`.env.
 
 Verified here (macOS, no Windows, no SAS), all against the stand-in desktop: the policy gate and its adapter (every rule, with negative controls), the logon guard (a rejected logon typed once, refused afterwards, cleared by a changed password), the pre-flight gate, the fixtures (apps launched and closed, clean-up after pass and fail, evidence per mode, one worker), the Gherkin vocabulary and its steps, the worked examples, the configuration reference against the code, the audit log, the secrets handling, and the transports through a stand-in bridge program speaking the real line protocol.
 
-**Not verified until it runs on a Windows machine with the real programs** (labelled NOT VERIFIED where described): the PowerShell bridge itself (it is checked only as text), every window title, control name and automation id in the LOCATORS tables, the Enterprise Guide object model's member names (`EG_COM`), the Java Access Bridge behaviour, that `sasmc.exe` and `SEGuide.exe` behave as the stand-in assumes, that the saved profiles reach the environments they are named after, and every SAS tool option. Run `npm run doctor`, then `npx playwright test tests/real/conformance.spec.ts`, then `npm run test:real-smoke`, and report anything the doctor or a failure message does not explain.
+**Not verified until it runs on a Windows machine with the real programs** (labelled NOT VERIFIED where described): the PowerShell bridge itself (it is checked only as text), every window title, control name and automation id in the LOCATORS tables, the Enterprise Guide object model's member names (`EG_COM`), the Java Access Bridge behaviour, that `sasmc.exe` and `SEGuide.exe` behave as the stand-in assumes, that the saved profiles reach the environments they are named after, and every SAS tool option. Run `npm run doctor`, then `npm run test:conformance`, then `npm run test:real-smoke`, and report anything the doctor or a failure message does not explain.
 
 Known limits: one program per test (each test launches and logs on its own); the host allow-list cannot be enforced for the desktop programs (they connect through saved profiles); a program that was launched and left with no window is not killed by `dispose()`; the Management Console helpers (`listUsers`, `serverStatus` ...) are best effort - where a batch tool or metadata call can answer the question, use it.
