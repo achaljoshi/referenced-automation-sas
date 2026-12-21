@@ -71,4 +71,4 @@ flowchart TB
 
 ## The adapter's rules in one place
 
-[`src/fixtures/guardAdapter.ts`](../src/fixtures/guardAdapter.ts) is where the core's vocabulary (environment, host, namespace) meets the desktop layer's (driver, operation, local). Its header comment is the specification and `tests/fixtures/guardAdapter.spec.ts` the proof. The consequence worth knowing: the desktop programs connect through their own saved profiles, so the framework cannot see which host a step contacts - the environment's host list is **not** enforced for desktop steps; its kind, the namespace rule and the audit log are.
+[`src/fixtures/guardAdapter.ts`](../src/fixtures/guardAdapter.ts) is where the core's vocabulary (environment, host, namespace) meets the desktop layer's (driver, operation, local). Its header comment is the specification and the guard-adapter scenarios in `features/fixture-behaviour.feature` the proof. The consequence worth knowing: the desktop programs connect through their own saved profiles, so the framework cannot see which host a step contacts - the environment's host list is **not** enforced for desktop steps; its kind, the namespace rule and the audit log are.

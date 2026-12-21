@@ -11,7 +11,7 @@ Users want what the UI and SAP repos already have: *do it once by hand, get a te
 
 | # | Way | Command | What goes in | What comes out | Status |
 |---|---|---|---|---|---|
-| 1 | **Record, convert, run** | `sas-desktop-record`, then `sas-desktop-to-playwright` | what you do in SAS Enterprise Guide or SAS Management Console | `<name>.sasrec.json` (data), then a Playwright test with `CONSTANTS` and `LOCATORS` at the top | implemented, tested on the stand-in, **NOT VERIFIED on Windows** |
+| 1 | **Record, convert, run** | `sas-desktop-record`, then `sas-desktop-to-playwright` | what you do in SAS Enterprise Guide or SAS Management Console | `<name>.sasrec.json` (data), then a Gherkin feature in the framework's step vocabulary | implemented, tested on the stand-in, **NOT VERIFIED on Windows** |
 | 2 | **Import a schedule script** | `sas-eg-import-script` | the script *File > Schedule Project* writes (VBScript, or the PowerShell equivalent) | a test that does the same through the Enterprise Guide COM driver | implemented, **the script's shape is assumed** |
 | 3 | **Protocol-level capture** for Management Console administration | (not yet) | what the metadata server logged while an administrator worked | replayable metadata calls | **PLANNED, NOT IMPLEMENTED** - see [Workflow 3](#workflow-3-protocol-level-capture-planned-not-implemented) |
 
@@ -72,86 +72,79 @@ foreground window does), record anything before you start it or after it stopped
 ### 2. Convert
 
 ```powershell
-node dist/recorder/cli/convert.js recordings/run_project.sasrec.json --expect-text "NOTE: PROCEDURE" --out tests/desktop-generated
+node dist/recorder/cli/convert.js recordings/run_project.sasrec.json --expect-text "NOTE: PROCEDURE" --out features/generated
 npm run record:convert -- recordings/run_project.sasrec.json --expect-text "NOTE: PROCEDURE"
 
 npx sas-desktop-to-playwright recordings/run_project.sasrec.json --expect-text "NOTE: PROCEDURE"       # from a dependent project
 ```
 
-The result is tests/desktop-generated/run_project.spec.ts. Every option:
+The result is features/generated/run_project.feature - a Gherkin feature in the framework's step vocabulary (this repository is BDD-only: the converter
+emits features, not Playwright specs). Every option:
 
 | Option | What it does |
 |---|---|
 | `<file.sasrec.json \| folder>` | One recording, or every `.sasrec.json` in a folder. |
-| `--out <file.ts\|folder>` | A `.ts` file name, or a folder (created). Default `tests/desktop-generated`. |
-| `--test-import <module>` | Where `desktopTest` (imported as `test`) and `desktopExpect` (as `expect`) come from. Default `@automation/referenced-automation-sas`; give a relative path to your own base test. |
-| `--desktop-import <module>` | A module that exports `DesktopApp`, `DesktopLocator`, `WindowLocator` by those names (for example `../../src/desktop`). Default: taken from the `desktop` namespace of the package root. |
-| `--tag <tag>` | Added to the test title (default `@sas-desktop`). |
-| `--name <text>` | Base name of the test title, the pages file and the data file (default: the recording's file name). One recording only. |
-| `--inline` | Write locators and values where they are used. By default the test starts with `CONSTANTS` and `LOCATORS`. Ignored with `--page-objects`. |
-| `--page-objects` | One class per window or dialog in `<out>/pages/<Name>Pages.ts` (with `CONSTANTS` and `LOCATORS` at its top), and a test that uses them. |
-| `--data` | Every typed literal becomes a column of `<name>.data.csv`; one test runs per row (the first row holds what was recorded). Works with and without `--page-objects`; not with `--inline`. |
-| `--expect-text <text>` | At the end this text must be on the screen, in the main window: `await expect(LOCATORS.mainWindow(app).getByText(CONSTANTS.expected.x).first()).toExist()`. Repeatable. |
-| `--expect-window <regex>` | At the end a window whose title matches must be open. |
-| `--fixture auto\|app\|loggedOn` | `app`: `smcApp` / `egApp` - the program launched, **not** logged on. `loggedOn`: `smcLoggedOn` / `egLoggedOn`. `auto` (default): `app` when the recording contains the logon dialog or a password was typed, `loggedOn` when it does not. |
-| `--allow-no-assertion` | Leave the failing guard out (see below). For examples and spikes. |
-| `--no-line-comments` | No `// event N` trace comments. |
-| `--strict` | Exit 1 when something needs a human: a `TODO(manual, event N)` step, a control the recording knows only by a screen position, an ambiguous locator, no `--expect-text` / `--expect-window` option. Notes about what the converter did on purpose (a secret replaced by an environment read) do not count. |
+| `--out <file.feature\|folder>` | A `.feature` file name, or a folder (created). Default `features/generated`. |
+| `--test-import <module>` | Kept for compatibility with the old spec converter: a feature has no imports, so this is ignored. |
+| `--desktop-import <module>` | Kept for compatibility with the old spec converter: a feature has no imports, so this is ignored. |
+| `--tag <tag>` | Tag written above the Feature (default `@sas-desktop`). |
+| `--name <text>` | Base name of the feature and scenario title (default: the recording's file name). One recording only. |
+| `--inline` | Kept for compatibility: a feature writes values and controls where they are used; there is no other shape. Ignored. |
+| `--page-objects` | Kept for compatibility: a feature has no page objects. Ignored. |
+| `--data` | Every typed literal becomes a `<column>` of a Scenario Outline with an Examples table (the first row holds what was recorded). |
+| `--expect-text <text>` | An assertion: at the end this text must be on the screen (in the main window; for Enterprise Guide, in the program log). Repeatable. |
+| `--expect-window <regex>` | An assertion: at the end a window whose title matches (case-insensitive) must be open. |
+| `--fixture auto\|app\|loggedOn` | Which session the scenario starts from. `app`: the program launched, **not** logged on (a recording that includes the logon). `loggedOn`: logged on first. `auto` (default): `app` when the recording contains the logon dialog or a password was typed, `loggedOn` when it does not. |
+| `--allow-no-assertion` | Leave the no-assertion TODO out of the count of things a human must do (the comment and the header note stay). For examples and spikes. |
+| `--no-line-comments` | No `# event N` trace comments. |
+| `--strict` | Exit 1 when something needs a human: a `TODO(converter)` step, a control the recording knows only by a screen position, an ambiguous locator, no `--expect-text` / `--expect-window` option. Notes about what the converter did on purpose (a secret replaced by an environment read) do not count. |
 
-**No assertion, no pass.** A recording only performs steps, so a converted test would pass whenever nothing throws. Without `--expect-text` / `--expect-window` the file ends with
-`// TODO(converter): no assertion ...`, a header note and `throw new Error('add an assertion: ...')`: the test **fails** until you replace it with a check of the business result.
+**No assertion, no pass.** A recording only performs steps, so a converted feature would pass whenever nothing throws. Without `--expect-text` / `--expect-window` the feature
+carries a `# TODO(converter): no assertion ...` comment and a header note, counted as something a human must do until you add a check of the business result.
 `--strict` also fails when no assertion option was given, even with `--allow-no-assertion`.
 
 ### 3. Review what was generated
 
-A generated test starts like the SAP and UI ones:
+A generated feature starts like this (from the committed `features/generated/eg_run_project.feature`):
 
-```ts
-import { desktopTest as test, desktopExpect as expect } from '@automation/referenced-automation-sas';
-...
-const CONSTANTS = {
-  inputs: {
-    get userIdField()  { return env.get('SAS_USER'); },        // read from the environment, never the recorded value
-    get passwordField() { return env.get('SAS_PASSWORD'); },
-    fileNameField: 'C:\\Projects\\Sales.egp',                   // typed values, named after their control
-  },
-  dialogs:  { tipOfTheDay: { title: /^Tip of the Day$/i, button: 'Close' } },
-  expected: { procedureMeansText: 'PROCEDURE MEANS' },
-};
+```gherkin
+# Converted from examples/eg_run_project.sasrec.json by sas-desktop-to-playwright.
+# Review before committing:
+#  - reads SAS_EG_PROFILE, SAS_USER, SAS_PASSWORD from the environment (.env.<name> / CI variables); none of those values is stored here
+#  - session: egApp (the recording contains the logon): the program is launched and NOT logged on; the recorded logon steps run once - never retry a logon with a rejected password, it can lock the account
+#  - event 9: the user ID is read from SAS_USER, not stored here
+#  - event 10: what was typed into "Password:" was never recorded: the step reads SAS_PASSWORD from the environment
+@generated @sas-desktop
+Feature: Recorded: eg_run_project
 
-const LOCATORS = {                                               // every window and control, named once
-  mainWindow: (app: DesktopApp): WindowLocator => app.window(/^(.+ - )?SAS Enterprise Guide$/i),
-  runButton:  (app: DesktopApp): DesktopLocator => LOCATORS.mainWindow(app).getByAutomationId('RunButton').orElse(LOCATORS.mainWindow(app).getByRole('Button', { name: 'Run' })),
-  ...
-};
-
-test.describe.configure({ retries: 0 });                         // only when the recording logs on: a rejected password is never sent twice
-test('recorded: run_project @sas-desktop', async ({ egApp: app }) => {
-  app.onDialog(CONSTANTS.dialogs.tipOfTheDay.title, (dialog) => dialog.getByRole('Button', { name: CONSTANTS.dialogs.tipOfTheDay.button }).click(), { name: 'tipOfTheDay' });
-  await LOCATORS.connectButton(app).click();                     // event 3
-  await LOCATORS.userIdField(app).fill(CONSTANTS.inputs.userIdField);   // event 9
-  await LOCATORS.passwordField(app).fill(CONSTANTS.inputs.passwordField, { secret: true });   // event 10
-  ...
-  await expect(LOCATORS.mainWindow(app).getByText(CONSTANTS.expected.procedureMeansText).first()).toExist();
-});
+  Scenario: Recorded eg_run_project
+    Given SAS Enterprise Guide is open
+    Given Enterprise Guide closes the "Tip of the Day" dialog whenever one appears
+    # event 3
+    When I click the button named "Connect"
+    # event 9
+    When I enter "{{env:SAS_USER}}" in the field named "User ID:"
+    # event 10
+    When I enter the secret "SAS_PASSWORD" in the field named "Password:"
+    ...
+    Then the log of the program "Summary" contains "PROCEDURE MEANS"
 ```
 
-**The header comment lists what to review.** Read it first: what the test reads from the environment, which session fixture it asks for and why, every event the converter had a remark about
-(`event 9: the user ID is read from SAS_USER ...`), and the `TODO(manual, event N)` items. Then:
+**The header comment lists what to review.** Read it first: what the feature reads from the environment, which session it starts from and why, every event the converter had a remark about
+(`event 9: the user ID is read from SAS_USER ...`), and the `# TODO(converter)` items. Then:
 
-1. **Every `TODO(manual, event N)`.** The recording only has a screen position (or an ambiguous control) for that event. Find the control with `npm run inspect -- --app eg` (prints every control with a ready-to-paste locator) and write the step. `event N` is the 1-based index in the `.sasrec.json` file.
-2. **Weak locators.** Header notes saying *found by class and position only* mean the control has no name or automation id (common in Management Console): the test breaks when the screen gains or loses a control of that kind. Fix the entry in `LOCATORS`, or live with it knowingly.
-3. **Names.** `okButton`, `sasLogonOkButton`, `MainPage` are mechanical. Rename them to business terms - they are in one place.
-4. **Values.** A typed value that should be unique per run (a user name, a project name) belongs inside the run's namespace (`AUTO_<runId>_...`; see [`SECURITY.md`](SECURITY.md)): the safety policy refuses a mutating step on anything else. Put `vars`/`runContext.ns(...)` in `CONSTANTS`.
-5. **The assertion.** `--expect-text` proves one thing is on the screen. Is that the business result? Add more.
-6. **Waits.** There are none and none are needed: every step waits for its control and for the program to go idle. Do not add sleeps.
-7. **Menus and popups.** A `menu` step looks for `MenuItem`s inside the window. A menu that UI Automation shows as a window of its own may need its locator moved (the converter says so in the header).
-8. **Run it on the real program once**, with evidence on (`SAS_EVIDENCE=on`), and look.
+1. **Every `# TODO(converter)` line.** The recording only has a screen position (or an ambiguous control) for that event, or the construct has no step equivalent. Find the control with `npm run inspect -- --app eg` (prints every control with a ready-to-paste locator) and write the step. `event N` is the 1-based index in the `.sasrec.json` file.
+2. **Weak locators.** Header notes saying *found by class and position only* mean the control has no name or automation id (common in Management Console): the scenario breaks when the screen gains or loses a control of that kind. Name the control in the step, or live with it knowingly.
+3. **Values.** A typed value that should be unique per run (a user name, a project name) belongs inside the run's namespace (`AUTO_<runId>_...`; see [`SECURITY.md`](SECURITY.md)): the safety policy refuses a mutating step on anything else. Use the `{{namespace}}` / `{{runId}}` placeholders in the step text.
+4. **The assertion.** `--expect-text` proves one thing is on the screen (or in the program log). Is that the business result? Add more.
+5. **Waits.** There are none and none are needed: every step waits for its control and for the program to go idle. Do not add sleeps.
+6. **Menus and popups.** A `menu` event becomes one click step per item, looking for `MenuItem`s inside the window. A menu that UI Automation shows as a window of its own may need a window switch step instead (the converter says so in the header).
+7. **Run it on the real program once**, with evidence on (`SAS_EVIDENCE=on`), and look.
 
-Then run it like any test (forward slashes in the path, on Windows too):
+Then run it like any scenario (forward slashes in the path, on Windows too):
 
 ```powershell
-npx playwright test tests/desktop-generated/run_project.spec.ts --workers=1
+npx bddgen; npx playwright test --project=bdd features/generated/run_project.feature --workers=1
 ```
 
 ### Trying it without Windows
@@ -183,9 +176,9 @@ look like the stand-in.
 
 The committed examples are [`examples/smc_create_user.sasrec.json`](../examples/smc_create_user.sasrec.json) (choose a profile, log on, open the User Manager, create a user) and
 [`examples/eg_run_project.sasrec.json`](../examples/eg_run_project.sasrec.json) (dismiss a tip, connect and log on, open a project with Ctrl+O, run a program), the tests converted from them are in
-[`tests/desktop-generated`](../tests/desktop-generated) (flat, page objects, data-driven), and a drift test (`tests/recorder/examples.spec.ts`) fails when either the recorder or the converter changes what
+[`features/generated`](../features/generated) (plain and data-driven), and drift scenarios (`features/generated-guard.feature`) fail when either the recorder or the converter changes what
 they produce. They were made on the stand-in with two extras only tests have (`tests/recorder/support/extras.ts`: a "New User..." dialog and a "Tip of the Day" dialog). To rewrite them after a deliberate
-change: `$env:SAS_UPDATE_EXAMPLES = "1"; npx playwright test tests/recorder/examples.spec.ts --workers=1; Remove-Item Env:SAS_UPDATE_EXAMPLES`.
+change: `$env:SAS_UPDATE_EXAMPLES = "1"; npx playwright test --project=bdd features/generated-guard.feature --workers=1; Remove-Item Env:SAS_UPDATE_EXAMPLES`.
 
 ## What a recording is
 
@@ -237,11 +230,11 @@ A recording **never contains a secret**, and a generated test never contains one
 2. **In the recorder** (`coalesce.ts`). A `typed` event for a secret field loses whatever value came with it; a field named like a secret is a secret entry even if the bridge did not flag it; a key press that would type a character
    is dropped; a key aimed at a secret field is dropped unless it is Enter, Tab or Escape.
 3. **In the file.** `validateRecording` refuses a `secret: true` entry that has a `value`, and a field named like a secret that has one. `serializeRecording` and `sas-desktop-record` run it before writing, so a leak cannot reach a file
-   through them. `tests/recorder` scans the committed recordings and generated tests with the repository's secret rules.
+   through them. The recorder scenarios (`features/recorder.feature`) scan the committed recordings and generated features with the repository's secret rules.
 4. **In the converter.** A secret entry becomes an environment read by kind of field - password `SAS_PASSWORD`, PIN `SAS_PIN`, one-time code `SAS_OTP`, token `SAS_TOKEN`, secret `SAS_SECRET`, key `SAS_API_KEY` -
-   written as a getter in `CONSTANTS`, typed with `fill(..., { secret: true })` (never logged, never read back). The **user ID** in a logon window is read from `SAS_USER` and the **connection profile** from `SAS_SMC_PROFILE` /
+   written as an `I enter the secret "SAS_PASSWORD" in the field named ...` step (the step reads the named setting, never logs it, never reads it back). The **user ID** in a logon window is read from `SAS_USER` and the **connection profile** from `SAS_SMC_PROFILE` /
    `SAS_EG_PROFILE`: a profile name identifies a server and is not stored either. Settings: `.env.example`, section "RECORDER" (the secrets go in `.env.<ENV>.local` or a masked CI variable).
-5. **A recording that logs on runs the logon once and switches retries off** (`test.describe.configure({ retries: 0 })`): Playwright's retries would send a rejected password again and can lock the account. `LogonRejected` is never retried.
+5. **A recording that logs on runs the logon once**: the generated scenario's session fixture runs the recorded logon steps once and a rejected password is never sent twice - Playwright retries would send it again and can lock the account. `LogonRejected` is never retried.
 
 **What you must still check.** The bridge can only recognise a secret by what UI Automation shows. A Management Console (Swing) password field is recognised when the Java Access Bridge reports it as a protected text field
 (`IsPassword`) or its accessible name says so; if a field is neither, **its value would be recorded**. After the first recording in Management Console, open the file and search for what you typed; add `--secret-pattern`
@@ -280,11 +273,11 @@ Expect to review every Management Console recording more closely than an Enterpr
 
 ## Workflow 2: import a schedule script
 
-*File > Schedule Project* in Enterprise Guide writes a script that opens a project, runs it, optionally saves and quits, through the **automation object model**. This turns it into a test that does the same through
+*File > Schedule Project* in Enterprise Guide writes a script that opens a project, runs it, optionally saves and quits, through the **automation object model**. This turns it into a feature that does the same through
 `SasEnterpriseGuide` (COM, no window clicked):
 
 ```powershell
-node dist/recorder/cli/importScript.js scripts/Sales.vbs --out tests/desktop-generated --strict
+node dist/recorder/cli/importScript.js scripts/Sales.vbs --out features/generated --strict
 npm run record:import-script -- scripts/Sales.vbs
 npx sas-eg-import-script scripts/Sales.vbs                    # from a dependent project
 ```
@@ -301,21 +294,21 @@ prj.Close
 app.Quit
 ```
 
-| Script | Test |
+| Script | Feature |
 |---|---|
-| `CreateObject("SASEGObjectModel.Application.x.y")` / `New-Object -ComObject ...` | `SasEnterpriseGuide.connect(desktopSession, { progId })`; the version is the default of `SAS_EG_PROGID` |
-| `app.SetActiveProfile("name")` | `profile` read from `SAS_EG_PROFILE` (the name is **not** written into the test) |
-| `Open("path", "")` | `eg.openProject(CONSTANTS.project)` |
-| `prj.Run` | `eg.runProject()` - then the test asserts that **no program ended with an error** (`--fail-on-warnings`: or a warning) |
-| `prj.ContainerCollection.Item("Process Flow 1").Run` | `eg.runProcessFlow(...)`, then the program statuses (by **name**; an index is a TODO) |
-| `prj.Save`, `prj.Close` | `eg.saveProject()`, `eg.closeProject()` |
-| `app.Quit` | covered by `eg.quit()` in a `finally` block, so a failed run still closes Enterprise Guide |
+| `CreateObject("SASEGObjectModel.Application.x.y")` / `New-Object -ComObject ...` | `Given Enterprise Guide is available through its automation interface`; the version is the default of `SAS_EG_PROGID` |
+| `app.SetActiveProfile("name")` | the profile is read from `SAS_EG_PROFILE` by the step (the name is **not** written into the feature) |
+| `Open("path", "")` | `When I open the Enterprise Guide project "path"` |
+| `prj.Run` | `When I run the project` - then the feature asserts that **the run reported at least one program** (a per-program error check has no step equivalent yet and is a counted `# TODO(converter)`; `--fail-on-warnings` is accepted for compatibility) |
+| `prj.ContainerCollection.Item("Process Flow 1").Run` | `When I run the process flow "Process Flow 1"` (by **name**; an index is a TODO) |
+| `prj.Save`, `prj.Close` | `When I save the project`, `When I close the project` |
+| `app.Quit` | covered by the fixture teardown, so a failed run still closes Enterprise Guide |
 | variables holding text, `&` / `+` joins, comments, line continuations, `:` / `;` separators, UTF-16 files | followed |
 | a variable named like a secret (`password = "..."`) | its literal is dropped; copied source lines have their string literals redacted |
 
 Everything else - another object, `On Error Resume Next`, `SaveAs`, any `If`/`For`/`Do`/`Try` block and everything inside it (a step inside an `If` would otherwise run unconditionally) - becomes
-`TODO(manual, script line N)` with the reason and fails `--strict`. A script that runs nothing has nothing to assert: the same failing guard as for recordings.
-The test needs the `desktopSession` fixture (`--session-fixture` renames it). Which members of the object model exist in *your* version is the table `EG_COM` in `src/desktop/apps/enterpriseGuide.ts` - the one place to fix.
+`TODO(manual, script line N)` with the reason and fails `--strict`. A script that runs nothing has nothing to assert: the same no-assertion TODO rule as for recordings.
+Which members of the object model exist in *your* version is the table `EG_COM` in `src/desktop/apps/enterpriseGuide.ts` - the one place to fix.
 
 ## Workflow 3: protocol-level capture (PLANNED, NOT IMPLEMENTED)
 
@@ -346,7 +339,7 @@ flowchart LR
   W -->|"record.events"| T["Recorder (TypeScript)<br/>coalesce, secrets scrub, validate"]
   T --> F[".sasrec.json"]
   F --> C["sas-desktop-to-playwright"]
-  C --> S["tests/*.spec.ts"]
+  C --> S["features/generated/*.feature"]
 ```
 
 * **Three operations** extend the bridge protocol: `record.start { pid | processName | titleRegex, mode, maxQueue, secretPatterns, stopKey }` (refuses without a target; refuses when no window of that program is open),
@@ -355,7 +348,7 @@ flowchart LR
 * **The hooks** sit on a dedicated STA thread with its own message loop; the hook procedures only look at which program a window belongs to and queue a small record (no UI Automation, no waiting); they always pass the event on;
   the hooks are removed in a `finally` block, and the bridge stops the recorder when it ends. The queue and the event list are bounded (`SAS_RECORDER_MAX_QUEUE`); what does not fit is dropped and counted.
 * **Injected input** (what other tools send) is ignored. The stop chord is the one thing noticed in any window.
-* **Static checks** (`tests/recorder/bridgeRecorder.spec.ts`) read the script and fail if any of those properties is lost; the stand-in implements the same three operations with the same rules and is what the TypeScript side is tested against.
+* **Static checks** (the bridge-recorder scenarios in `features/recorder.feature`) read the script and fail if any of those properties is lost; the stand-in implements the same three operations with the same rules and is what the TypeScript side is tested against.
 
 ### What is assumed about Windows and the real programs (all NOT VERIFIED)
 
@@ -380,7 +373,7 @@ flowchart LR
 | The recording is empty or has only window events | Management Console without the Java Access Bridge (the window looks empty to UI Automation) | `jabswitch -enable`, restart the console, `npm run inspect -- --app smc` must show controls |
 | `event(s) were lost because the bridge's queue was full` | A burst of events and a slow collection | Raise `SAS_RECORDER_MAX_QUEUE` or lower `SAS_RECORDER_POLL_MS` |
 | The test says `TODO(manual, event N)` | The control had no name, id or class to find it by | Find it with `npm run inspect`, write the step |
-| `... is ambiguous: 2 controls match` when the test runs | A name or id is not unique and nothing narrowed it | Chain from a container in `LOCATORS`, or `.nth(i)` |
+| `... is ambiguous: 2 controls match` when the scenario runs | A name or id is not unique and nothing narrowed it | Narrow the step with the control's container or automation id, as the hand-written features do |
 | A value you typed in a password field shows up in the file | The field was not recognised as secret | Delete the file, record again with `--secret-pattern "<its name>"`; report the field name |
 | `... looks like a password field ... but a value was recorded` | A file edited by hand, or from another tool | Write `secret: true` and remove the value (the converter refuses the file until you do) |
 | `this tool reads version 1 (the file is version N)` | A recording from a newer tool | Convert it with a tool of that version |
@@ -405,5 +398,5 @@ flowchart LR
 * **Code** (`src/recorder`, exported as `recorder` from the package root): `Recorder` (`start`, `collect`, `stop`, `preview`, `save`, `eventsSeen`, `stopRequested`), `coalesce`, `validateRecording` / `parseRecording` /
   `serializeRecording` / `RECORDING_JSON_SCHEMA`, `convertRecording`, `importEgScript`, `planLocator`, `authorizeRecording`, `summarizeRecording`, `recorderConfig`. The protocol types (`RawEvent`, `Target`, `UserAction`) are in
   `src/desktop/recording.ts`; the stand-in's recorder and `simulateUserActions` in `src/desktop/fakeDesktop.ts`.
-* **Tests**: `tests/recorder` (format, secrets, coalescing, the stand-in recorder, the recorder, the converter, locators, generated tests run and type-checked, the schedule-script importer, the three commands, the bridge's recorder
-  source, the settings) and `tests/desktop-generated` (the committed examples, which run under the normal runner).
+* **Tests**: the scenarios of `features/recorder.feature` and `features/recorder-converter.feature` (format, secrets, coalescing, the stand-in recorder, the recorder, the converter, locators, the schedule-script importer, the three commands, the bridge's recorder
+  source, the settings; the checks themselves live in `tests/recorder/support/checks`) and `features/generated` (the committed examples, which run as scenarios under the normal runner, guarded by `features/generated-guard.feature`).
