@@ -44,7 +44,7 @@ Set `SAS_DESKTOP_TRANSPORT=remote` and the remote desktop settings in section 7 
 | The real-program checks that need no login | `npm run test:conformance` |
 | Log on, look, leave (read-only; uses your login, once - a rejected logon is never retried) | `npm run test:real-smoke` |
 
-Both set `SAS_REAL_TESTS=true` for their own run through `scripts/run-real.js`, which works the same in PowerShell, cmd and sh. A new spec file under `tests/real` must ask for that opt-in or `tests/optInForRealTests.spec.ts` fails; the scenarios of `features/real` get it from an automatic fixture of that folder's own test (`features/real/steps/fixtures.ts`), which the same spec checks. A scenario tagged `@sas-cli` there needs no desktop and runs on any system.
+Both set `SAS_REAL_TESTS=true` for their own run through `scripts/run-real.js`, which works the same in PowerShell, cmd and sh. The scenarios of `features/real` get that opt-in from an automatic fixture of that folder's own test (`features/real/steps/fixtures.ts`), which `features/framework-compliance.feature` checks. A scenario tagged `@sas-cli` there needs no desktop and runs on any system.
 
 How the Windows-only differences are tested without Windows:
 
@@ -60,4 +60,4 @@ How the Windows-only differences are tested without Windows:
 5. Text files are LF in the repository (`.gitattributes`); only `.bat` files are CRLF.
 6. One rule decides whether a desktop can be reached (`reachesRealDesktop` / `reachesDesktop` in `src/desktop/platform.ts`); the test gate, the worker plan and `doctor` all call it. Do not write the check again.
 
-Rules 1 and 2 are enforced by `tests/portability.spec.ts` (it scans `src/`; an exception goes in its `ALLOWED` table with a reason). The other rules are for review.
+Rules 1 and 2 are enforced by `features/framework-compliance.feature` (it scans `src/`; an exception goes in the `ALLOWED` table of `features/steps/compliance.ts` with a reason). The other rules are for review.

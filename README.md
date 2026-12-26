@@ -67,7 +67,7 @@ For a Windows machine (an AWS WorkSpace, a laptop) with the SAS programs and VS 
 
 In PowerShell an environment variable is set with `$env:NAME = "value"` and removed with `Remove-Item Env:NAME`; `set NAME=value` (cmd.exe) does nothing there. Inside this repo the tools run through npm - the `npx sas-desktop-inspect` name exists only in projects that depend on this package.
 
-1. **Install** (once). Node 18+ (`node -v`) and the SAS programs. In the repo folder:
+1. **Install** (once). Node 20+ (`node -v`) and the SAS programs. In the repo folder:
    ```powershell
    .\scripts\setup.bat            # npm ci + the Playwright browser; add --local when the sibling repos are checked out next to this one
    ```
@@ -452,7 +452,7 @@ Settings are looked up in this order (the first one found wins): a real environm
 | `SAS_SAMPLE_TOOL_EXIT` | SAMPLE 1: the exit code that means success. | 0 | No | no |
 | `SAS_SAMPLE_SMC_USER` | SAMPLE 2: a user the User Manager must list. | (list must be non-empty) | No | no |
 | `SAS_SAMPLE_EG_PROJECT` | SAMPLE 3: the full path of an existing `.egp` to open and list (read-only). | (the test is skipped) | No | no |
-| `SAS_REAL_TESTS` | Run the tests of the real SAS programs (`tests/real`, `features/real`); set by `npm run test:conformance` / `test:real-samples` / `test:real-smoke`, not by hand. Without it a plain `npm test` never opens the real programs. | false | No | no |
+| `SAS_REAL_TESTS` | Run the tests of the real SAS programs (`features/real`); set by `npm run test:conformance` / `test:real-samples` / `test:real-smoke`, not by hand. Without it a plain `npm test` never opens the real programs. | false | No | no |
 | `SAS_TEST_NODE_LAUNCH` | Tests of this repo only: start the fake command-line tool through `node` (what Windows needs; `1` takes that route on any system). | (unset) | No | no |
 | `MIN_EXECUTED` | The least number of tests that must have run (`scripts/min-executed.js`). | 1 | No | no |
 | `NPM_REGISTRY_URL` | The npm registry the setup scripts use. | (npm's own) | No | no |
@@ -537,7 +537,7 @@ Same as the other repos in this family: VS Code prompts for recommended extensio
 
 | Command | What it runs |
 |---|---|
-| `npm test` | Everything on the stand-in (`bddgen`, then Playwright). The tests of the real programs (`tests/real`, `features/real`) are skipped with the reason on every system, Windows included: they run only when asked for (below) |
+| `npm test` | Everything on the stand-in (`bddgen`, then Playwright). The tests of the real programs (`features/real`) are skipped with the reason on every system, Windows included: they run only when asked for (below) |
 | `npm run test:bdd` | The Gherkin features only, in the three `bdd` projects (parallel workers; ends with the minimum-executed gate) |
 | `npm run test:smoke` / `npm run test:regression` | The `@smoke` / `@regression` tagged tests |
 | `npm run test:ci` | What the pipeline runs: everything, then `scripts/min-executed.js`: the run **fails when fewer tests executed than expected** and prints how many were skipped and why |

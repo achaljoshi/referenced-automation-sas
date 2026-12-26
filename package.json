@@ -16,7 +16,7 @@
     "bridge"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "scripts": {
     "prebuild": "node bridge/generate-hash.js",
@@ -57,6 +57,7 @@
     "@playwright/test": ">=1.64.0 <2.0.0"
   },
   "overrides": {
+    "unzipper": "^0.12.5",
     "uuid": "^11.1.1"
   },
   "devDependencies": {

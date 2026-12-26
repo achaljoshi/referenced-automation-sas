@@ -15,7 +15,7 @@ In PowerShell:
 
 | Need | Why |
 |---|---|
-| Node.js 18 or later (`node -v`) | runs the tests and the bridge client |
+| Node.js 20 or later (`node -v`) | runs the tests and the bridge client |
 | Windows PowerShell 5.1 (`powershell.exe`, part of Windows) | the bridge to UI Automation and COM |
 | SAS Management Console and/or SAS Enterprise Guide | the programs under test (SAS 9.4 desktop) |
 | The Java Access Bridge enabled (Management Console only) | Windows cannot see Swing controls without it: section 3 |

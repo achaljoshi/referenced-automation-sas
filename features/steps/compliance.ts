@@ -1121,6 +1121,13 @@ Then('the npm scripts that run the real tests go through the launcher that sets 
   expect(scripts['test:real-samples']).toBe('node scripts/run-real.js @real-sample');
   const launcher = fs.readFileSync(path.join(root, 'scripts', 'run-real.js'), 'utf8');
   expect(launcher).toContain("SAS_REAL_TESTS: 'true'");
+  // a launcher pointed at a folder that moved finds no tests: every tag it takes must be on a feature of the project it runs
+  expect(launcher).toContain("'--project=bdd-real'");
+  const tags = /const TAGS = \[([^\]]+)\]/.exec(launcher)?.[1]?.match(/@[\w-]+/g) ?? [];
+  expect(tags).toEqual(['@real-conformance', '@real-smoke', '@real-sample']);
+  const realDir = path.join(root, 'features', 'real');
+  const features = fs.readdirSync(realDir).filter((f) => f.endsWith('.feature')).map((f) => fs.readFileSync(path.join(realDir, f), 'utf8'));
+  for (const tag of tags) expect(features.some((text) => new RegExp(`${tag}(?![\\w-])`).test(text)), `a feature in features/real is tagged ${tag}`).toBe(true);
   expect(launcher).not.toMatch(/shell:\s*true/);
 });
 

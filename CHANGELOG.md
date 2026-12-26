@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed (audit 2026-12-26)
+- **`npm run test:conformance` found no tests** (exit 1, also in the pipeline): the launcher still pointed at `tests/real`, which moved to `features/real`. The compliance scenarios now check that every tag the launcher takes is on a feature it runs.
+- **Dependencies with known vulnerabilities**: `cross-spawn` (critical), `domutils` (through `mailparser`), `unzipper` are at fixed versions; `npm run security` no longer blocks on them.
+- `engines` says Node 20 or newer: Playwright 1.64 and playwright-bdd already need it, so Node 18 never worked.
+- **`setup --local` reused outdated packages**: a package in `../shared-packages` was taken when its version matched, although the code had changed. It is now rebuilt unless it was built from the source the sibling checkout has (`scripts/package-source.js`).
+- `npm run security` failed on made-up test values: the exceptions in `.secretscan-allow.json` still named the spec files that moved to `features/`.
+- Negative tests that accepted any error now check which error it is.
+
 > **NOT VERIFIED.** Everything below was developed and tested on macOS against stand-ins (a fake desktop with a fake Management Console, a fake Enterprise Guide and a fake Enterprise Guide COM object model, and a stand-in bridge program speaking the real line protocol). Nothing has run on a real Windows desktop with the real SAS programs; what only a real machine can prove is labelled NOT VERIFIED where it is described, and `npm run doctor` / `npm run test:conformance` are the first checks to run there.
 
 ### Added

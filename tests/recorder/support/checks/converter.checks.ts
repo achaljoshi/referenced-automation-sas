@@ -221,7 +221,7 @@ test.describe('assertions (until there is one, the feature only performs the ste
   });
 
   test('a pattern that is not a regular expression is refused now, not when the feature runs', () => {
-    expect(() => convertRecording(rec(events), { expectWindow: '(' })).toThrow();
+    expect(() => convertRecording(rec(events), { expectWindow: '(' })).toThrow(/regular expression/i);
   });
 
   test('an expect-window pattern with regular-expression constructs is a TODO, not a step that cannot match', () => {

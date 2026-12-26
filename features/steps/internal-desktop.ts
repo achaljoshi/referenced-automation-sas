@@ -505,7 +505,7 @@ function register_config(hooks: GroupHooks): void {
       expect(() => desktopConfig(env({ SAS_DESKTOP_EVIDENCE: 'always' }))).toThrow(/SAS_DESKTOP_EVIDENCE must be one of "off", "failure", "steps"/);
       expect(() => desktopConfig(env({ SAS_DESKTOP_TIMEOUT_MS: '0' }))).toThrow(/SAS_DESKTOP_TIMEOUT_MS must be a positive number/);
       expect(() => desktopConfig(env({ SAS_DESKTOP_REQUEST_TIMEOUT_MS: '-5' }))).toThrow(/SAS_DESKTOP_REQUEST_TIMEOUT_MS/);
-      expect(() => desktopConfig(env({ SAS_DESKTOP_SIMULATOR: 'ture' }))).toThrow();
+      expect(() => desktopConfig(env({ SAS_DESKTOP_SIMULATOR: 'ture' }))).toThrow(/SAS_DESKTOP_SIMULATOR/);
       for (const bad of ['Evil;calc', 'a b', '{GUID}', 'x/y', 'c:\\path']) {
         expect(() => desktopConfig(env({ SAS_COM_PROGIDS: bad })), bad).toThrow(/SAS_COM_PROGIDS entry/);
       }
@@ -1801,7 +1801,7 @@ function register_guard(hooks: GroupHooks): void {
     test('a step that fails is recorded as error', async () => {
       const guard = recordingGuard();
       const d = await startDemo(build(), { session: { guard, timeoutMs: 150 } });
-      await expect(d.app.window(/Demo/).getByName('Missing').click()).rejects.toThrow();
+      await expect(d.app.window(/Demo/).getByName('Missing').click()).rejects.toThrow(/Missing/);
       expect(guard.results.at(-1)).toMatchObject({ operation: 'click', outcome: 'error' });
     });
 
@@ -2297,7 +2297,7 @@ function register_locator(hooks: GroupHooks): void {
     test('an ambiguous alternative is not used', async () => {
       const d = await demo();
       const win = d.app.window(/Demo/);
-      await expect(win.getByAutomationId('gone').orElse(win.getByName('OK')).click({ idleAfter: true })).rejects.toThrow();
+      await expect(win.getByAutomationId('gone').orElse(win.getByName('OK')).click({ idleAfter: true })).rejects.toThrow(/gone/);
       expect(d.log).toEqual([]);
     });
   });
