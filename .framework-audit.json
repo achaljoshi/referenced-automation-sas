@@ -1,4 +1,5 @@
 {
+  "bddOnly": false,
   "ignore": [
     {
       "rule": "ci-security-nonblocking",
@@ -11,16 +12,6 @@
       "path": ".gitlab-ci.yml",
       "reason": "No test in this repo opens a browser: the SAS desktop programs are driven through a PowerShell bridge and the whole suite runs on a built-in stand-in desktop, so the browsers in the image (Playwright 1.47.0) are never used and nothing needs to install matching ones. If a test ever asks for Playwright's `page` fixture, add `npx playwright install chromium` to the test job and drop this exception.",
       "expires": "2027-03-31"
-    },
-    {
-      "rule": "sleep-promise",
-      "path": "features/steps/internal-core.ts",
-      "reason": "simulates async work to prove the clean-ups run one at a time; nothing waits for an application"
-    },
-    {
-      "rule": "sleep-promise",
-      "path": "features/steps/internal-desktop.ts",
-      "reason": "bridge timeouts and a bridge that closes its input: elapsed time is the thing under test"
     },
     {
       "rule": "sleep-promise",
