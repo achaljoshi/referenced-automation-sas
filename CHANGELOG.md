@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed (feature relocation — Phase 3, 2026-12-31)
+- **Audit configuration**: `.framework-audit.json` declares `"bddOnly": false` explicitly — with the utils framework audit's `bdd-plain-spec` rule rescoped to the consumer repos (`api`, `ui`, `ui-api`), this repo's utility exemption is a per-repo declaration. The two `sleep-promise` exceptions for the removed `features/steps/internal-*.ts` files were dropped (the audit's `gov-exception-stale` rule was reporting them). No code or tests changed.
+
 ### Changed (feature relocation — Phase 2, 2026-12-31)
 - **This repo is a utility repo again** (family rule, corrected 2026-12-29): the 74 pre-conversion plain specs are restored from `500d575`, the checks harness that duplicated 14 of them is retired, and all BDD wiring is removed (`features/`, playwright-bdd, the three BDD projects). The shipped step vocabulary stays in `src/bdd`; the SAS scenarios (eg-com-run-project, eg-ui-run-program, smc-user-manager, smc-logon-safety, the opt-in real/* set and a new smc-create-user scenario) live in `referenced-automation-ui-api` (`features/sas/`). The converter drift guard is a plain spec again (`tests/recorder/examples.spec.ts`, artefacts in `tests/recorder/generated/`, proven both ways); the `test:ci` minimum-executed gate is re-based 840 → 850. The worked examples (`examples/*.feature`) are documentation, not tests; `try:simulator`, `test:bdd`, `test:smoke`, `test:regression`, `test:real-smoke` and `test:real-samples` are gone (the last two moved to ui-api with the scenarios). Full record: `docs/BDD_CONVERSION.md`, relocation addendum. NOT VERIFIED on Windows, as everything here.
 
