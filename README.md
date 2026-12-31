@@ -45,8 +45,9 @@ Where a route cannot run on the machine, its tests are **skipped with the reason
 ```bash
 ./scripts/setup.sh      # npm ci + the Playwright browser (scripts/setup.bat on Windows)
 npm test                # the whole suite, against the built-in stand-in desktop: no SAS, any OS
-npm run try:simulator   # the worked examples, with what each one does printed first
 ```
+
+The four worked examples in [`examples/`](examples/README.md) are documentation now: read them to see the flows, then write your test from [Using it from the command line](#using-it-from-the-command-line) or [Using it for the desktop](#using-it-for-the-desktop). The SAS behaviour scenarios live in `referenced-automation-ui-api` (`features/sas/`), whose steps import this package.
 
 `setup.sh` / `setup.bat` run `npm ci`. They first run `npm config set registry "$NPM_REGISTRY_URL"` when that variable is set, so every package - the `@automation/*` ones too (`utils`, `api`, `ui`), each **by the version in `package.json`** - is fetched from your organisation's npm registry. If those packages are not published there yet, `--local` builds the sibling repos next to this one instead (see [Using a package without a registry](#using-a-package-without-a-registry-local-generation)).
 
@@ -55,7 +56,7 @@ npm run try:simulator   # the worked examples, with what each one does printed f
 | You are on... | Do this next |
 |---|---|
 | **The machine with SAS installed** (Windows) | [Windows first run](#windows-first-run-powershell-from-zero-to-your-first-test), then the [sample tests](#sample-tests-for-a-machine-with-sas) |
-| Any other machine | `npm run try:simulator`, read [`examples/README.md`](examples/README.md), write your first test from [Using it from the command line](#using-it-from-the-command-line) or [Using it for the desktop](#using-it-for-the-desktop) |
+| Any other machine | `npm test` on the stand-in, read [`examples/README.md`](examples/README.md), write your first test from [Using it from the command line](#using-it-from-the-command-line) or [Using it for the desktop](#using-it-for-the-desktop) |
 
 **Setup stops with a certificate error** (`self-signed certificate in certificate chain`, `unable to get local issuer certificate`)? A company proxy that re-signs HTTPS with its own root certificate is the usual cause. `setup` checks for it first (`scripts/check-tls.js`: the npm registry and, where browsers are installed, the Playwright download host) and prints the exact fix: give Node the company root CA certificate (a `.pem` file from IT) through `NODE_EXTRA_CA_CERTS`, or on Node 22.15 or newer let it read the operating system's certificate store with `NODE_OPTIONS=--use-system-ca`. Do not work around it with `NODE_TLS_REJECT_UNAUTHORIZED=0`: that turns certificate checking off for every Node program started from that shell, npm included. The check connects directly from this machine; it does not use a proxy setting, so a machine that can only reach the registry through a proxy shows "could not connect" and setup carries on. If only the Playwright browser download fails while the registry is fine, skip it with `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` and use the Edge or Chrome that is already installed with `BROWSER=msedge` (or `chrome`); setup then no longer checks that host.
 
@@ -88,17 +89,15 @@ In PowerShell an environment variable is set with `$env:NAME = "value"` and remo
    Copy-Item .env.local.example .env.qa.local     # then edit it: SAS_PASSWORD="your password"  (double quotes!)
    ```
    **Log on by hand with exactly these values first.** A wrong password counts towards the account's lock limit. After a rejected logon the framework refuses to repeat it for `SAS_LOGON_FAILURE_COOLDOWN_MIN` minutes (15).
-5. **Run the examples on the stand-in** - no SAS needed, to see what a green run looks like:
+5. **Run the suite on the stand-in** - no SAS needed, to see what a green run looks like:
    ```powershell
-   npm run try:simulator
+   npm test
    ```
-6. **Run the real programs, on purpose.** The tests of the real programs only run when asked for, so a plain `npm test` never opens SAS or types a login. Conformance first (`features/real/conformance.feature`: no login, nothing is changed), then the [sample tests](#sample-tests-for-a-machine-with-sas), then the read-only smoke tests:
+6. **Run the real programs, on purpose.** The tests of the real programs only run when asked for, so a plain `npm test` never opens SAS or types a login. Here that is the conformance spec (`tests/real/conformance.spec.ts`: no login, nothing is changed); the [sample tests](#sample-tests-for-a-machine-with-sas) and the read-only smoke scenarios are Gherkin and live in `referenced-automation-ui-api`:
    ```powershell
    npm run test:conformance
-   npm run test:real-samples
-   npm run test:real-smoke
    ```
-   Select one test by title with `-g` (forward slashes in test paths: a backslash gives `No tests found`): `npx playwright test -g "User Manager"` - add `$env:SAS_REAL_TESTS = "true"` first for a test under `tests/real` or a scenario of `features/real` (generate those with `npx bddgen` and add `--project=bdd-real`).
+   Select one test by title with `-g` (forward slashes in test paths: a backslash gives `No tests found`): `npx playwright test -g "User Manager"` - add `$env:SAS_REAL_TESTS = "true"` first for a test under `tests/real`.
 7. **Look at the report:** `npx playwright show-report` opens `playwright-report/index.html`. A failed test has a screenshot, the step journal (`desktop-steps`) and a message that says what is on the screen when a control is missing.
 
 **Java Access Bridge for Management Console.** Management Console is a Java Swing program: Windows UI Automation sees its controls **only when the Java Access Bridge is enabled**. Find `jabswitch.exe` in the `bin` folder of the Java the console uses (typically below `SASHome\SASPrivateJavaRuntimeEnvironment\9.4\jre\bin`; `npm run doctor` prints what it found), run `jabswitch -enable` in a command prompt, then **close and restart the console**. The symptom of a disabled bridge is a console window with no controls for the tests (`doctor`: "a Java window whose UI Automation tree is empty").
@@ -116,8 +115,8 @@ The exact messages people saw (more in [`docs/DESKTOP_SAS.md`](docs/DESKTOP_SAS.
 | `'tsc' is not recognized as an internal or external command` (and there is no `node_modules` folder) | the install did not run or failed | `.\scripts\setup.bat` (`.\scripts\setup.bat --local` without a registry), read its first error |
 | `Cannot find module '...\dist\desktop\cli\inspect.js'` | the project was not built | `npm run build` first |
 | `Illegal characters in path` for `*.tgz` (from `npm run clean`, `create-package`) | an old clean script passed the pattern `*.tgz` to the OS; fixed (`rimraf --glob`) | update to the current version of the repo |
-| `No tests found` | a Windows path with backslashes after `playwright test` | `npm run test:conformance` or `npx playwright test --project=bdd-real features/real/conformance.feature` (forward slashes) |
-| every real test is skipped: `the tests of the real SAS programs only run when asked for` | `npx playwright test --project=bdd-real ...` run directly | use `npm run test:conformance`, `npm run test:real-samples` or `npm run test:real-smoke`, or set `$env:SAS_REAL_TESTS = "true"` first |
+| `No tests found` | a Windows path with backslashes after `playwright test` | `npm run test:conformance` or `npx playwright test tests/real/conformance.spec.ts` (forward slashes) |
+| every real test is skipped: `the tests of the real SAS programs only run when asked for` | `npx playwright test tests/real ...` run directly | use `npm run test:conformance`, or set `$env:SAS_REAL_TESTS = "true"` first |
 | `error TS5108: Option 'moduleResolution=node10' has been removed` in `tsconfig.json` | TypeScript 7 removed `moduleResolution: "node"` (nothing to do with the Node.js version) | `tsconfig.json` uses `"module": "node16"` and `"moduleResolution": "node16"` (same compiled output): update the repo, or change those two lines by hand |
 | `The SAS desktop programs run on Windows: this test was skipped, not run` | started on macOS or Linux without the stand-in | use a Windows machine, `SAS_DESKTOP_TRANSPORT=remote`, or `SAS_DESKTOP_SIMULATOR=true` |
 | `N of M pre-flight check(s) are red; no test was started.` | the gate found a problem before the first test | read the table and the "what to do" line of each red check; `SAS_PREFLIGHT=false` only to see one test fail on its own |
@@ -137,46 +136,26 @@ The exact messages people saw (more in [`docs/DESKTOP_SAS.md`](docs/DESKTOP_SAS.
 
 ## Sample tests for a machine with SAS
 
-Three small, **read-only** Gherkin features in [`features/real/`](features/real) to run on the machine where SAS is installed: nothing is created, changed or run on SAS. They are written to be copied and changed.
-
-| Sample | File | Route | What it does |
-|---|---|---|---|
-| **1. Command line** | [`sample_01_command_line.feature`](features/real/sample_01_command_line.feature) | `sasProcess` (any OS) | Checks the tool folders, runs one command you name and checks its exit code and output, reads the audit record it left, and shows a change outside the run's own objects being refused before anything starts |
-| **2. Management Console** | [`sample_02_management_console.feature`](features/real/sample_02_management_console.feature) | Screens | Logs on through the logon guard, sees the navigation tree, opens the **User Manager**, reads the users |
-| **3. Enterprise Guide** | [`sample_03_enterprise_guide.feature`](features/real/sample_03_enterprise_guide.feature) | COM, then screens | Reads the object model's version, opens a project you name and lists its process flows and programs (without running or saving it), connects the screens |
-
-The scenarios are the `bdd-real` project (`playwright.config.ts`): the real programs, or the stand-in with `SAS_DESKTOP_SIMULATOR=true`. Every one is skipped, with the reason, unless the run asked for it - an automatic fixture in `features/real/steps/fixtures.ts` applies the rule of `tests/support/realOptIn.ts` to every scenario of that folder - and a scenario tagged `@sas-cli` needs no desktop, so sample 1 runs on Windows, macOS and Linux.
-
-**Run them** - in this order, each step only when the one before is green:
+The three small, **read-only** sample scenarios (command line, Management Console, Enterprise Guide) and the read-only smoke
+scenarios of the real programs are Gherkin, so they live with the consumer that runs SAS scenarios: `referenced-automation-ui-api`,
+in `features/sas/real/`. Run them there, in this order, each step only when the one before is green:
 
 ```powershell
 npm run build
-npm run doctor                  # 1. is the machine ready? changes nothing
-npm run test:conformance        # 2. the bridge, the desktop session, UI Automation, the COM class: no login, nothing changed
-npm run test:real-samples       # 3. the three samples
-npm run test:real-smoke         # 4. (optional) the smaller read-only smoke tests
+npm run doctor                  # 1. is the machine ready? changes nothing (this repo)
+npm run test:conformance        # 2. the bridge, the desktop session, UI Automation, the COM class: no login, nothing changed (this repo)
+# in referenced-automation-ui-api (npm run ...):
+test:sas-real-samples           # 3. the three samples
+test:sas-real-smoke             # 4. (optional) the smaller read-only smoke tests
 ```
 
-They run only when asked for like this (`SAS_REAL_TESTS=true` is set for you by `scripts/run-real.js`, the same in PowerShell, cmd and sh). A plain `npm test` skips them with the reason, so it never opens SAS or types a login.
+What stays in this repo is step 2: the conformance spec ([`tests/real/conformance.spec.ts`](tests/real/conformance.spec.ts)), which
+asks for the opt-in first (`tests/support/realOptIn.ts`) and is skipped, with the reason, unless the run asked for it. The samples
+take what to look at from the sample settings documented in ui-api's `.env.example`; they only READ - nothing is created, changed or
+run on SAS - and their tool options, exit codes and output are NOT VERIFIED against any SAS release.
 
-**Tell them what to look at** - add to `.env.qa` (remove the `# `); every setting is explained in [`.env.example`](.env.example), section 12:
-
-```ini
-SAS_SAMPLE_TOOL=C:\Program Files\SASHome\SASPlatformObjectFramework\9.4\ExportPackage.exe   # a command that only PRINTS something
-SAS_SAMPLE_TOOL_ARGS=-help                    # comma-separated arguments: each is passed as it is, there is no shell
-SAS_SAMPLE_TOOL_EXPECT=usage                  # optional: a regular expression the output must match
-SAS_SAMPLE_SMC_USER=Your Display Name         # optional: a user the User Manager must list
-SAS_SAMPLE_EG_PROJECT=C:\Projects\Sales.egp   # optional: an existing project to open and list
-```
-
-What the output means:
-
-- **A test is skipped** - the reason is printed (no tool named, no project named, no desktop on this system, or the opt-in is missing). Skips are counted; they are not passes.
-- **Sample 1 passes, 2 and 3 fail** - the command line works and the desktop does not: read the message (`SESSION_LOST`, a missing control, the Java Access Bridge) and `npm run doctor`.
-- **A logon is rejected** - it is typed **once**, then refused for `SAS_LOGON_FAILURE_COOLDOWN_MIN` minutes. Fix the credentials; do not re-run.
-- **The tool's option names, exit codes and output are NOT VERIFIED** against any SAS release: `SAS_SAMPLE_TOOL` is whatever you point it at, and the test only says it ran and printed what you expected.
-
-Not done by the samples, on purpose: running a project or a program (an update: it needs a nonprod environment and an object inside the run's namespace, see [Safety rules](#safety-rules) and `features/example_02_enterprise_guide_com.feature`) and creating anything.
+Not done by the samples, on purpose: running a project or a program (an update: it needs a nonprod environment and an object inside
+the run's namespace, see [Safety rules](#safety-rules) and `examples/example_02_enterprise_guide_com.feature`) and creating anything.
 
 ## Using it from the command line
 
@@ -232,7 +211,7 @@ expect(result.data).toContain('done');
 
 An option that is not in the table is refused (no raw flags), a value that starts with `-` is refused, and every table is **NOT VERIFIED** until a conformance run on the real tool has passed: the result carries `verified: false` and the first use logs a warning.
 
-**Set up** - `SAS_TOOL_DIRS` in `.env.<ENV>`, the environment declared in `env/sas-environments.json` (see [Environments](#environments)), then `npm run test:real-samples` ([Sample 1](#sample-tests-for-a-machine-with-sas)). Settings: [`.env.example`](.env.example) section 6.
+**Set up** - `SAS_TOOL_DIRS` in `.env.<ENV>`, the environment declared in `env/sas-environments.json` (see [Environments](#environments)), then run [Sample 1](#sample-tests-for-a-machine-with-sas) in `referenced-automation-ui-api` (`test:sas-real-samples` there). Settings: [`.env.example`](.env.example) section 6.
 
 **Not built yet** - wrappers for particular SAS tasks (create a user, register a library, export a package), a `SasCodeRunner` that runs SAS code, and a command-line utility over them. They wait for the inventory of your installation (`scripts/inventory-sas.ps1`): which tools and options exist is not guessed. See [ADR 0001](docs/adr/0001-sas-automation-architecture.md), "Build order".
 
@@ -256,7 +235,7 @@ test('run a project by COM and read its log @sas-desktop @eg-com', async ({ egCo
 });
 ```
 
-`desktopTest` is `sasTest` plus the desktop fixtures below, so `sasProcess` and the policy are there too. [`examples/README.md`](examples/README.md) explains the four worked examples (`features/example_*.feature`, on the stand-in), each line with the `.env` setting it uses; the read-only [sample tests](#sample-tests-for-a-machine-with-sas) are the same flows for a real machine.
+`desktopTest` is `sasTest` plus the desktop fixtures below, so `sasProcess` and the policy are there too. [`examples/README.md`](examples/README.md) explains the four worked examples (`examples/example_*.feature`, documentation), each line with the `.env` setting it uses; the read-only [sample tests](#sample-tests-for-a-machine-with-sas) are the same flows for a real machine, as scenarios in `referenced-automation-ui-api`.
 
 ### Fixtures
 
@@ -289,7 +268,7 @@ test('run a project by COM and read its log @sas-desktop @eg-com', async ({ egCo
 | `@smc-ui` | Management Console's screens |
 | `@eg-com` | Enterprise Guide through COM |
 | `@eg-ui` | Enterprise Guide's screens |
-| `@smoke` / `@regression` | The quick critical journeys / the wider set (`npm run test:smoke`, `npm run test:regression`) |
+| `@smoke` / `@regression` | The quick critical journeys / the wider set (a consumer tags its scenarios; its own grep scripts select them) |
 
 ## What's included
 
@@ -301,24 +280,25 @@ test('run a project by COM and read its log @sas-desktop @eg-com', async ({ egCo
 | `src/recorder` | The GUI recorder and the converters to Gherkin features ([`docs/RECORD_AND_PLAY.md`](docs/RECORD_AND_PLAY.md)) | Domain: record and play |
 | `src/fixtures` | `sasTest` (command line), `desktopTest` and `desktopExpect` (desktop): the worker session, the pre-flight gate, the policy adapter, the app, logon, clean-up and evidence fixtures | Test layer |
 | `src/bdd` | `registerDesktopSteps`: the Gherkin vocabulary | Test layer |
-| `features/` | Gherkin features and their steps for playwright-bdd: the sample features, the four worked examples, `production/` (a production environment), `real/` (a machine with SAS; opt-in), `steps/` and `support/` (the steps of this repo) | Test layer |
-| `tests/` | Test support only (this repo is BDD-only): the support code the scenarios run on - the recorder checks registry, the nested-run support, shared helpers. The tests themselves are the scenarios in `features/` | |
+| `tests/` | The plain unit specs of this repo (a utility repo: functions + unit tests) and their support code: the library, fixtures, desktop layer and recorder specs, the documentation/environment/portability guards, and the converter drift guard over `tests/recorder/generated/` | Test layer |
+| `examples/` | The four worked examples as Gherkin features - documentation to read and copy, not tests (the SAS scenarios live in `referenced-automation-ui-api`, `features/sas/`) | |
 | `bridge/` | `sas-desktop-bridge.ps1` and its pinned SHA-256 | |
 | `env/` | `sas-environments.json` (declared environments) and its example | |
 
-## Gherkin / BDD (`playwright-bdd` 9.2.1)
+## Gherkin / BDD (the step vocabulary)
 
-`features/` is generated into tests by `bddgen` (the npm scripts run it first). Each folder is its own Playwright project, because the worker options that make a scenario what it is cannot change inside one:
+This repo ships the Gherkin **step vocabulary** as library code (`registerDesktopSteps` in `src/bdd`) and has no features of its
+own: it is a utility repo (functions + plain unit tests). The scenarios live in the consumer repos - for SAS, in
+`referenced-automation-ui-api` (`features/sas/`, including the opt-in real-programme scenarios in `features/sas/real/`) - whose step
+files register this vocabulary next to their own steps. The step texts are a public contract, pinned by
+`tests/bdd/vocabulary.spec.ts`: changing, renaming or removing one is a breaking change for every feature written against it.
 
-| Project | Features | Runs against |
-|---|---|---|
-| `bdd` | `features/*.feature` (the sample features and the four worked examples `example_*.feature`) with the steps in `features/steps/` | the stand-in desktop |
-| `bdd-production` | `features/production/` | the stand-in declared as a **production** environment: read-only by construction |
-| `bdd-real` | `features/real/` | the real programs, or the stand-in with `SAS_DESKTOP_SIMULATOR=true`; opt-in (`SAS_REAL_TESTS`, set by `scripts/run-real.js`) |
+The converters (`src/recorder`) generate `.feature` files in this vocabulary - that is their product, for consumers. The committed
+generated examples are guarded byte-for-byte by `tests/recorder/examples.spec.ts` against the artefacts in
+`tests/recorder/generated/`, and the four worked examples in `examples/` are the same vocabulary written by hand, kept as
+documentation. The full conversion and relocation history is in [`docs/BDD_CONVERSION.md`](docs/BDD_CONVERSION.md).
 
-The step vocabulary lives in the package (`registerDesktopSteps`); its texts are a public contract (pinned by the vocabulary scenarios in `features/framework-compliance.feature`). This repo's own steps - the ones that say "spelled exactly like that", what the safety policy did, the audit log, the real-machine samples - are in `features/support/`, shared by every folder.
-
-**Where the behaviours are tested.** Everything is a **scenario** in `features/` - this repo is BDD-only and has no plain Playwright specs. What a person would recognise as the product - logon through the lockout guard, the Management Console's User Manager, opening and running an Enterprise Guide project by COM or by screens, the safety policy refusing a change outside the run's namespace or anything in production, a command run through the process driver, the read-only samples and smoke checks for a real machine - is a business scenario. The framework itself is tested by scenarios too, through internal step vocabularies: the library (the policy, audit, secrets, run context, credentials, the logon guard and `LogonHelper`, the process driver and batch tool runner, the protocol, transports, bridge, wrappers and locators, the recorder and its converters) in the `desktop-*`, `recorder*`, `process-driver`, `run-lifecycle`, `policy-and-safety` and `preflight` features; the documentation, environment and Windows-drift guards in `framework-compliance.feature`; the fixtures themselves in `fixture-behaviour.feature` (including the wrong-password run through the `smcLoggedOn` fixture, and `sasTest`); the Gherkin vocabulary in `step-vocabulary.feature`; the recorder's generated output in `features/generated/` (golden output of the converter, which produces Gherkin features, drift-guarded by `generated-guard.feature`); and the conformance check of the bridge in `features/real/conformance.feature` (opt-in, `bdd-real`). `tests/` holds only the support code those scenarios run on. The full inventory and outcome per former spec is in [`docs/BDD_CONVERSION.md`](docs/BDD_CONVERSION.md).
+A scenario as a consumer writes it:
 
 ```gherkin
 @sas-desktop @smc-ui @smoke
@@ -333,7 +313,7 @@ Feature: Management Console shows who and what an environment holds
 Feature: Enterprise Guide projects run through the automation interface
   Scenario: Running the project reports each program
     Given SAS Enterprise Guide is available through its automation interface
-    When I open the Enterprise Guide project "C:\Projects\{{namespace}}_Sales.egp"
+    When I open the Enterprise Guide project "C:\\Projects\\{{namespace}}_Sales.egp"
     And I run the project
     Then the program "{{namespace}}_Program" finished without errors
 ```
@@ -342,7 +322,7 @@ Generic steps act by name or automation id (`I click the button named "OK"`, `I 
 
 ## Record and play
 
-[`docs/RECORD_AND_PLAY.md`](docs/RECORD_AND_PLAY.md) (ADR 0002): record what a person does in Management Console or Enterprise Guide and convert it to a test with `CONSTANTS` and `LOCATORS`; the settings are in section 10 of [`.env.example`](.env.example). A recording never contains a password.
+[`docs/RECORD_AND_PLAY.md`](docs/RECORD_AND_PLAY.md) (ADR 0002): record what a person does in Management Console or Enterprise Guide and convert it to a Gherkin feature in the step vocabulary; the settings are in section 10 of [`.env.example`](.env.example). A recording never contains a password.
 
 ## Safety rules
 
@@ -368,7 +348,7 @@ Which SAS environments exist, their kind (`nonprod` or `prod`) and the hosts a d
 
 ## Configuration reference
 
-Every environment variable this repo reads, in the order of [`.env.example`](.env.example) - which is the full reference. The compliance scenarios in `features/framework-compliance.feature` fail when this table, `.env.example`, `.env.local.example` and the code disagree.
+Every environment variable this repo reads, in the order of [`.env.example`](.env.example) - which is the full reference. The compliance specs in `tests/envDocs.spec.ts` fail when this table, `.env.example`, `.env.local.example` and the code disagree.
 
 Settings are looked up in this order (the first one found wins): a real environment variable (PowerShell: `$env:NAME = "value"`, undo with `Remove-Item Env:NAME`) -> `.env.<ENV>.local` (git-ignored, **secrets**) -> `.env.<ENV>` (committed, no secrets) -> `.env`. `ENV` picks the files (default `qa`). A value with `#`, `$` or spaces must be in double quotes (`SAS_PASSWORD="my#pass word"`): an unquoted `#` starts a comment and cuts the password. A file named just `.env.local` is **not** read: use `.env.<ENV>.local`. The logger variables (`LOG_*`) are read from the real environment only.
 
@@ -446,13 +426,7 @@ Settings are looked up in this order (the first one found wins): a real environm
 | `SAS_SECRET` | What a converted test reads instead of a recorded secret. | (none) | For such recordings | **yes** |
 | `SAS_API_KEY` | What a converted test reads instead of a recorded API key. | (none) | For such recordings | **yes** |
 | `SAS_DESKTOP_SIMULATOR` | Use the built-in stand-in desktop (any OS). | false | No | no |
-| `SAS_SAMPLE_TOOL` | SAMPLE 1: the read-only program to run (a name in `SAS_TOOL_DIRS` or an absolute path). | (the test is skipped) | No | no |
-| `SAS_SAMPLE_TOOL_ARGS` | SAMPLE 1: its arguments, separated by commas. | (none) | No | no |
-| `SAS_SAMPLE_TOOL_EXPECT` | SAMPLE 1: a regular expression its output must match. | (not checked) | No | no |
-| `SAS_SAMPLE_TOOL_EXIT` | SAMPLE 1: the exit code that means success. | 0 | No | no |
-| `SAS_SAMPLE_SMC_USER` | SAMPLE 2: a user the User Manager must list. | (list must be non-empty) | No | no |
-| `SAS_SAMPLE_EG_PROJECT` | SAMPLE 3: the full path of an existing `.egp` to open and list (read-only). | (the test is skipped) | No | no |
-| `SAS_REAL_TESTS` | Run the tests of the real SAS programs (`features/real`); set by `npm run test:conformance` / `test:real-samples` / `test:real-smoke`, not by hand. Without it a plain `npm test` never opens the real programs. | false | No | no |
+| `SAS_REAL_TESTS` | Run the tests of the real SAS programs (`tests/real`); set by `npm run test:conformance`, not by hand. Without it a plain `npm test` never opens the real programs. | false | No | no |
 | `SAS_TEST_NODE_LAUNCH` | Tests of this repo only: start the fake command-line tool through `node` (what Windows needs; `1` takes that route on any system). | (unset) | No | no |
 | `MIN_EXECUTED` | The least number of tests that must have run (`scripts/min-executed.js`). | 1 | No | no |
 | `NPM_REGISTRY_URL` | The npm registry the setup scripts use. | (npm's own) | No | no |
@@ -474,8 +448,7 @@ Windows, macOS and Linux. Everything runs on all three except the real SAS progr
 `SAS_DESKTOP_SIMULATOR=true` (or the `desktopSimulator` option) starts a stand-in desktop with a fake Management Console, a fake Enterprise Guide and a fake Enterprise Guide COM object model, declared as the `simulator` environment with its own demo login. The examples, the sample features and the whole suite run on it:
 
 ```bash
-npm run try:simulator           # the four worked examples, with what each does printed first
-npm run try:simulator -- 02_    # one example
+npm test                        # the whole suite on the stand-in, the four worked examples read as documentation (examples/)
 npm test                        # everything
 ```
 
@@ -531,31 +504,26 @@ Use this when the packages are not in a registry yet, or you want to try a chang
 
 Same as the other repos in this family: VS Code prompts for recommended extensions on open; the shared settings and the debug configurations are committed.
 
-**Gherkin step navigation (VS Code).** Ctrl/Cmd-click on a step in a `.feature` file opens its definition when the official *Cucumber* extension (`cucumberopen.cucumber-official`, recommended when you open the folder) knows where the steps are. `.vscode/settings.json` tells it (`cucumber.glue`): this repo's `features/steps`, the desktop vocabulary in `src/bdd` and the data steps compiled into the `@automation/referenced-automation-ui` package. Without that setting the extension reads only `features/`, so the shared steps ("I click the button ...") show as undefined and do not open anything. If *Cucumber (Gherkin) Full Support* (`alexkrechik.cucumberautocomplete`) is also installed, disable it for this workspace so the two do not both answer. Run `npm ci` first (the packaged steps are read from `node_modules`) and reload the window once after changing the setting.
+**Gherkin step navigation (VS Code).** The step definitions of this repo's vocabulary are in `src/bdd`; the `.feature` files that use them live in the consumer repos (for SAS, `referenced-automation-ui-api`), whose `.vscode/settings.json` points the official *Cucumber* extension (`cucumberopen.cucumber-official`) at the packaged steps.
 
 ## Testing this package itself
 
 | Command | What it runs |
 |---|---|
-| `npm test` | Everything on the stand-in (`bddgen`, then Playwright). The tests of the real programs (`features/real`) are skipped with the reason on every system, Windows included: they run only when asked for (below) |
-| `npm run test:bdd` | The Gherkin features only, in the three `bdd` projects (parallel workers; ends with the minimum-executed gate) |
-| `npm run test:smoke` / `npm run test:regression` | The `@smoke` / `@regression` tagged tests |
+| `npm test` | Everything on the stand-in (the plain unit specs). The tests of the real programs (`tests/real`) are skipped with the reason on every system, Windows included: they run only when asked for (below) |
 | `npm run test:ci` | What the pipeline runs: everything, then `scripts/min-executed.js`: the run **fails when fewer tests executed than expected** and prints how many were skipped and why |
-| `npm run test:conformance` | **Real machine, on purpose:** the checks that need no login (`features/real/conformance.feature`); sets `SAS_REAL_TESTS=true` |
-| `npm run test:real-samples` | **Real machine, on purpose:** the three read-only [samples](#sample-tests-for-a-machine-with-sas) (`features/real/sample_*.feature`; the launcher generates them first); sets `SAS_REAL_TESTS=true` |
-| `npm run test:real-smoke` | **Real machine, on purpose:** log on, look, leave (`features/real/smoke.feature`; read-only); sets `SAS_REAL_TESTS=true` |
-| `npm run try:simulator` | The worked examples (`features/example_*.feature`) on the stand-in |
+| `npm run test:conformance` | **Real machine, on purpose:** the checks that need no login (`tests/real/conformance.spec.ts`); sets `SAS_REAL_TESTS=true` |
 | `npm run doctor`, `npm run inspect -- --app smc`, `npm run inspect:windows`, `npm run bridge:path` | Check the machine; print what a program looks like to the automation; list the open windows; print where the bridge script is and the SHA-256 it must have |
 | `npm run lint`, `npm run typecheck`, `npm run security` | The gates |
 
-`SAS_DESKTOP_SIMULATOR=true npm run test:conformance` (likewise `test:real-samples`, `test:real-smoke`) runs the real-machine checks against the stand-in, to show that the checks themselves work (PowerShell: set `$env:SAS_DESKTOP_SIMULATOR = "true"` first).
+`SAS_DESKTOP_SIMULATOR=true npm run test:conformance` runs the real-machine checks against the stand-in, to show that the checks themselves work (PowerShell: set `$env:SAS_DESKTOP_SIMULATOR = "true"` first). The SAS behaviour scenarios - including the read-only samples and smoke checks of the real programs - are in `referenced-automation-ui-api` (`features/sas/`), run there.
 
-The compliance scenarios in `features/framework-compliance.feature` keep [`.env.example`](.env.example), the [Configuration reference](#configuration-reference) table and [`.env.local.example`](.env.local.example) in step with the code, and enforce the portability rules of [`docs/PLATFORMS.md`](docs/PLATFORMS.md) on `src/`; the command-line fixtures are tested by the scenarios in `features/fixture-behaviour.feature`; `features/real/` is opt-in (the opt-in guard scenarios in `framework-compliance.feature` keep it so).
+The compliance specs (`tests/envDocs.spec.ts`, `tests/portability.spec.ts`, `tests/recorder/docs.spec.ts`) keep [`.env.example`](.env.example), the [Configuration reference](#configuration-reference) table and [`.env.local.example`](.env.local.example) in step with the code, and enforce the portability rules of [`docs/PLATFORMS.md`](docs/PLATFORMS.md) on `src/`; `tests/real/` is opt-in (the opt-in specs in `tests/optInForRealTests.spec.ts` keep it so).
 
 ## What has and has not been verified
 
 Verified here (macOS, no Windows, no SAS), all against the stand-in desktop: the policy gate and its adapter (every rule, with negative controls), the logon guard (a rejected logon typed once, refused afterwards, cleared by a changed password), the pre-flight gate, the fixtures (apps launched and closed, clean-up after pass and fail, evidence per mode, one worker), the Gherkin vocabulary and its steps, the worked examples, the configuration reference against the code, the audit log, the secrets handling, and the transports through a stand-in bridge program speaking the real line protocol.
 
-**Not verified until it runs on a Windows machine with the real programs** (labelled NOT VERIFIED where described): the PowerShell bridge itself (it is checked only as text), every window title, control name and automation id in the LOCATORS tables, the Enterprise Guide object model's member names (`EG_COM`), the Java Access Bridge behaviour, that `sasmc.exe` and `SEGuide.exe` behave as the stand-in assumes, that the saved profiles reach the environments they are named after, and every SAS tool option. Run `npm run doctor`, then `npm run test:conformance`, then `npm run test:real-smoke`, and report anything the doctor or a failure message does not explain.
+**Not verified until it runs on a Windows machine with the real programs** (labelled NOT VERIFIED where described): the PowerShell bridge itself (it is checked only as text), every window title, control name and automation id in the LOCATORS tables, the Enterprise Guide object model's member names (`EG_COM`), the Java Access Bridge behaviour, that `sasmc.exe` and `SEGuide.exe` behave as the stand-in assumes, that the saved profiles reach the environments they are named after, and every SAS tool option. Run `npm run doctor`, then `npm run test:conformance`, and report anything the doctor or a failure message does not explain.
 
 Known limits: one program per test (each test launches and logs on its own); the host allow-list cannot be enforced for the desktop programs (they connect through saved profiles); a program that was launched and left with no window is not killed by `dispose()`; the Management Console helpers (`listUsers`, `serverStatus` ...) are best effort - where a batch tool or metadata call can answer the question, use it.

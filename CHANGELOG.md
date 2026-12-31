@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed (feature relocation — Phase 2, 2026-12-31)
+- **This repo is a utility repo again** (family rule, corrected 2026-12-29): the 74 pre-conversion plain specs are restored from `500d575`, the checks harness that duplicated 14 of them is retired, and all BDD wiring is removed (`features/`, playwright-bdd, the three BDD projects). The shipped step vocabulary stays in `src/bdd`; the SAS scenarios (eg-com-run-project, eg-ui-run-program, smc-user-manager, smc-logon-safety, the opt-in real/* set and a new smc-create-user scenario) live in `referenced-automation-ui-api` (`features/sas/`). The converter drift guard is a plain spec again (`tests/recorder/examples.spec.ts`, artefacts in `tests/recorder/generated/`, proven both ways); the `test:ci` minimum-executed gate is re-based 840 → 850. The worked examples (`examples/*.feature`) are documentation, not tests; `try:simulator`, `test:bdd`, `test:smoke`, `test:regression`, `test:real-smoke` and `test:real-samples` are gone (the last two moved to ui-api with the scenarios). Full record: `docs/BDD_CONVERSION.md`, relocation addendum. NOT VERIFIED on Windows, as everything here.
+
 ### Fixed (audit 2026-12-26)
 - **`npm run test:conformance` found no tests** (exit 1, also in the pipeline): the launcher still pointed at `tests/real`, which moved to `features/real`. The compliance scenarios now check that every tag the launcher takes is on a feature it runs.
 - **Dependencies with known vulnerabilities**: `cross-spawn` (critical), `domutils` (through `mailparser`), `unzipper` are at fixed versions; `npm run security` no longer blocks on them.
