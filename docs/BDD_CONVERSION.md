@@ -111,3 +111,75 @@ Notes: test counts were extracted statically; specs that generate cases dynamica
 
 - **CI audit gate**: the manual `audit` job now runs `automation-framework-audit --out audit-reports --fail-on high ${AUDIT_RUN_GATES:+--run}` (this repo had no stale CI spec comments to fix). Run locally with the new flag: **exit 0 — 0 critical, 0 high, 5 medium, 4 low, 1 info**.
 - **generatedTest check**: no `tests/support/generatedTest.ts` file exists in this repo and no `generatedTest` reference was found in `src/`, `tests/` or `features/` — nothing to clean.
+
+## Feature relocation — Phase 2 (2026-12-31): sas is a utility repo again
+
+Achal's architecture correction (2026-12-29): `utils`, `sap` and `sas` are utility
+repos — functions plus plain unit tests — and BDD features live only in the consumer
+repos (`api`, `ui`, `ui-api`), with SAP/SAS features in `ui-api` only. This phase
+relocated sas; the plan is `FEATURE_RELOCATION_PLAN.md` and the Phase 0 classification
+is `RELOCATION_MAP_sas.md` in the audit workspace. Branch: `muse/feature-relocation`.
+
+**What was done**
+
+- **Restored the 74 pre-conversion spec files** from `500d575` (first parent of the
+  PR #1 merge `0086665`) — the UNIT coverage (845 of the 874 scenario blocks) is these
+  specs again. Only 4 `src/` files changed since then (all recorder/converter), so the
+  repairs concentrate there: the 11 recorder specs whose checks the BDD conversion had
+  wrapped as check modules under `tests/recorder/support/checks/` were de-wrapped back
+  into specs (the checks harness and its registry are deleted — nothing double-runs),
+  asserting the converter's **feature** output with the same strength the checks had.
+  No assertion was weakened.
+- **The conversion's named gap is restored.** The old `egImport.spec.ts` describe "the
+  generated test runs against the stand-in Enterprise Guide object model" (4 tests) is
+  back in the only form it can take now: the importer emits a feature, so the feature's
+  steps are executed against the stand-in by the step rig
+  (`tests/recorder/support/runFeature.ts`). Three of the four tests are restored with
+  their original assertions (profile, opened/saved paths, run order, quit-once; the
+  process-flow-by-name run; the unopenable project that still quits). Two halves cannot
+  come back and the spec says so instead of pretending: the `--fail-on-warnings`
+  failure (in a feature that assertion is a `TODO(converter)` comment, not a step —
+  the generated-text checks pin exactly that) and the uninstalled object-model version
+  (a feature does not carry it; the driver reads `SAS_EG_PROGID` from the environment,
+  and the parse checks pin the version handling). The old `generated.spec.ts`, whose
+  subject was generated *spec code*, is retired with its two support harnesses
+  (`runGenerated`, `typeCheck`): generated output is a feature now, and that it RUNS is
+  proven by the consumer scenarios in ui-api (Phase 2, Part B).
+- **Drift guard kept, as a plain spec.** The byte-for-byte guard that lived in
+  `tests/recorder/support/checks/guard.checks.ts` is `tests/recorder/examples.spec.ts`
+  again; the artefacts moved from `features/generated/` to `tests/recorder/generated/`,
+  where no runner executes `.feature` files. Proven both ways: the spec passes as
+  committed (7 tests); changing one word of the converter's generated header in
+  `src/recorder/generator.ts` made the three generated-feature tests fail (change
+  reverted, spec green again).
+- **BDD removed.** `features/` (40 feature files, the step files and the support
+  wiring) deleted; `playwright.config.ts` is a plain config over the factory (no
+  `defineBddConfig`, no `bdd` / `bdd-production` / `bdd-real` projects;
+  `preserveOutput: 'always'` added, the ui-api fix for the Allure evidence-copy race);
+  `playwright-bdd` removed from package.json and the lockfile (`@cucumber/gherkin`,
+  `@cucumber/messages` and `@cucumber/cucumber-expressions` are now direct dev
+  dependencies of the specs that use them). The shipped step vocabulary stays in
+  `src/bdd` (`registerDesktopSteps`) — the sap precedent (`registerSapSteps` stayed in
+  sap); only consumer wiring left. Scripts: `test` / `test:ci` run the plain specs
+  (`test:ci` gate re-based 840 → 850; 863 executed in a clean run); `test:bdd`,
+  `test:smoke`, `test:regression` removed (no tagged scenarios remain here);
+  `test:real-smoke` / `test:real-samples` moved to ui-api with the scenarios;
+  `try:simulator` retired with the worked examples it ran (even pre-conversion it was
+  a bddgen runner for those features; sap's had a plain form to restore, sas's never
+  did); `scripts/run-real.js` now runs the plain conformance spec, and
+  `scripts/gherkin.js` is deleted with its last users. The CI test job and the manual
+  Windows jobs follow (the smoke/samples jobs moved to ui-api with a pointer comment).
+- **Moved / dropped (per the Phase 0 map and Achal's calls).** MOVE to ui-api
+  (Part B): eg-com-run-project (3), eg-ui-run-program (2), smc-user-manager (5),
+  smc-logon-safety (1), the real/* set (10, opt-in) and the newly authored
+  smc-create-user scenario — the drift guard's replacement run-proof. production.feature
+  stayed UNIT (it is the conformance spec's world, not a scenario). example_* are DROP
+  as tests and kept as documentation in `examples/*.feature`.
+- **Suite result on this branch:** 861 passed, 2 failed, 4 skipped of 867 (3.1 min,
+  against ~33 min for the BDD suite). The 2 failures: the known `processDriver`
+  Node-version assertion (also failing on main before this phase) and one load flake
+  (`desktop/endToEnd` stand-in startup timeout under parallel load; passes isolated,
+  5/5). The 4 skips are by design: the 3 opt-in conformance tests and the Windows-only
+  gate negative control. The utils framework audit reports the plain specs under
+  `bdd-plain-spec` until the Phase 3 rescope of that rule to the consumer repos —
+  expected, and reported plainly rather than accepted away.

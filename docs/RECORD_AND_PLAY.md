@@ -78,8 +78,8 @@ npm run record:convert -- recordings/run_project.sasrec.json --expect-text "NOTE
 npx sas-desktop-to-playwright recordings/run_project.sasrec.json --expect-text "NOTE: PROCEDURE"       # from a dependent project
 ```
 
-The result is features/generated/run_project.feature - a Gherkin feature in the framework's step vocabulary (this repository is BDD-only: the converter
-emits features, not Playwright specs). Every option:
+The result is features/generated/run_project.feature - a Gherkin feature in the framework's step vocabulary (the converter emits features,
+not Playwright specs: a feature runs in a consumer repo - for SAS, in referenced-automation-ui-api's features/sas). Every option:
 
 | Option | What it does |
 |---|---|
@@ -105,7 +105,7 @@ carries a `# TODO(converter): no assertion ...` comment and a header note, count
 
 ### 3. Review what was generated
 
-A generated feature starts like this (from the committed `features/generated/eg_run_project.feature`):
+A generated feature starts like this (from the committed `tests/recorder/generated/eg_run_project.feature`):
 
 ```gherkin
 # Converted from examples/eg_run_project.sasrec.json by sas-desktop-to-playwright.
@@ -141,11 +141,8 @@ Feature: Recorded: eg_run_project
 6. **Menus and popups.** A `menu` event becomes one click step per item, looking for `MenuItem`s inside the window. A menu that UI Automation shows as a window of its own may need a window switch step instead (the converter says so in the header).
 7. **Run it on the real program once**, with evidence on (`SAS_EVIDENCE=on`), and look.
 
-Then run it like any scenario (forward slashes in the path, on Windows too):
-
-```powershell
-npx bddgen; npx playwright test --project=bdd features/generated/run_project.feature --workers=1
-```
+Then run it like any scenario of the consumer it belongs to: put it under that repo's features (for SAS, `referenced-automation-ui-api`'s
+`features/sas/`) and run it there (`npm test` in that repo; forward slashes in the path, on Windows too).
 
 ### Trying it without Windows
 
@@ -176,9 +173,9 @@ look like the stand-in.
 
 The committed examples are [`examples/smc_create_user.sasrec.json`](../examples/smc_create_user.sasrec.json) (choose a profile, log on, open the User Manager, create a user) and
 [`examples/eg_run_project.sasrec.json`](../examples/eg_run_project.sasrec.json) (dismiss a tip, connect and log on, open a project with Ctrl+O, run a program), the tests converted from them are in
-[`features/generated`](../features/generated) (plain and data-driven), and drift scenarios (`features/generated-guard.feature`) fail when either the recorder or the converter changes what
+[`tests/recorder/generated`](../tests/recorder/generated) (plain and data-driven), and the drift guard (`tests/recorder/examples.spec.ts`) fails when either the recorder or the converter changes what
 they produce. They were made on the stand-in with two extras only tests have (`tests/recorder/support/extras.ts`: a "New User..." dialog and a "Tip of the Day" dialog). To rewrite them after a deliberate
-change: `$env:SAS_UPDATE_EXAMPLES = "1"; npx playwright test --project=bdd features/generated-guard.feature --workers=1; Remove-Item Env:SAS_UPDATE_EXAMPLES`.
+change: `$env:SAS_UPDATE_EXAMPLES = "1"; npx playwright test tests/recorder/examples.spec.ts; Remove-Item Env:SAS_UPDATE_EXAMPLES`.
 
 ## What a recording is
 
@@ -230,7 +227,7 @@ A recording **never contains a secret**, and a generated test never contains one
 2. **In the recorder** (`coalesce.ts`). A `typed` event for a secret field loses whatever value came with it; a field named like a secret is a secret entry even if the bridge did not flag it; a key press that would type a character
    is dropped; a key aimed at a secret field is dropped unless it is Enter, Tab or Escape.
 3. **In the file.** `validateRecording` refuses a `secret: true` entry that has a `value`, and a field named like a secret that has one. `serializeRecording` and `sas-desktop-record` run it before writing, so a leak cannot reach a file
-   through them. The recorder scenarios (`features/recorder.feature`) scan the committed recordings and generated features with the repository's secret rules.
+   through them. The recorder specs (`tests/recorder/secrets.spec.ts`) scan the committed recordings and generated features with the repository's secret rules.
 4. **In the converter.** A secret entry becomes an environment read by kind of field - password `SAS_PASSWORD`, PIN `SAS_PIN`, one-time code `SAS_OTP`, token `SAS_TOKEN`, secret `SAS_SECRET`, key `SAS_API_KEY` -
    written as an `I enter the secret "SAS_PASSWORD" in the field named ...` step (the step reads the named setting, never logs it, never reads it back). The **user ID** in a logon window is read from `SAS_USER` and the **connection profile** from `SAS_SMC_PROFILE` /
    `SAS_EG_PROFILE`: a profile name identifies a server and is not stored either. Settings: `.env.example`, section "RECORDER" (the secrets go in `.env.<ENV>.local` or a masked CI variable).
@@ -340,7 +337,7 @@ flowchart LR
   W -->|"record.events"| T["Recorder (TypeScript)<br/>coalesce, secrets scrub, validate"]
   T --> F[".sasrec.json"]
   F --> C["sas-desktop-to-playwright"]
-  C --> S["features/generated/*.feature"]
+  C --> S["*.feature for the consumer"]
 ```
 
 * **Three operations** extend the bridge protocol: `record.start { pid | processName | titleRegex, mode, maxQueue, secretPatterns, stopKey }` (refuses without a target; refuses when no window of that program is open),
@@ -349,7 +346,7 @@ flowchart LR
 * **The hooks** sit on a dedicated STA thread with its own message loop; the hook procedures only look at which program a window belongs to and queue a small record (no UI Automation, no waiting); they always pass the event on;
   the hooks are removed in a `finally` block, and the bridge stops the recorder when it ends. The queue and the event list are bounded (`SAS_RECORDER_MAX_QUEUE`); what does not fit is dropped and counted.
 * **Injected input** (what other tools send) is ignored. The stop chord is the one thing noticed in any window.
-* **Static checks** (the bridge-recorder scenarios in `features/recorder.feature`) read the script and fail if any of those properties is lost; the stand-in implements the same three operations with the same rules and is what the TypeScript side is tested against.
+* **Static checks** (the bridge-recorder specs in `tests/recorder/bridgeRecorder.spec.ts`) read the script and fail if any of those properties is lost; the stand-in implements the same three operations with the same rules and is what the TypeScript side is tested against.
 
 ### What is assumed about Windows and the real programs (all NOT VERIFIED)
 
@@ -399,5 +396,5 @@ flowchart LR
 * **Code** (`src/recorder`, exported as `recorder` from the package root): `Recorder` (`start`, `collect`, `stop`, `preview`, `save`, `eventsSeen`, `stopRequested`), `coalesce`, `validateRecording` / `parseRecording` /
   `serializeRecording` / `RECORDING_JSON_SCHEMA`, `convertRecording`, `importEgScript`, `planLocator`, `authorizeRecording`, `summarizeRecording`, `recorderConfig`. The protocol types (`RawEvent`, `Target`, `UserAction`) are in
   `src/desktop/recording.ts`; the stand-in's recorder and `simulateUserActions` in `src/desktop/fakeDesktop.ts`.
-* **Tests**: the scenarios of `features/recorder.feature` and `features/recorder-converter.feature` (format, secrets, coalescing, the stand-in recorder, the recorder, the converter, locators, the schedule-script importer, the three commands, the bridge's recorder
-  source, the settings; the checks themselves live in `tests/recorder/support/checks`) and `features/generated` (the committed examples, which run as scenarios under the normal runner, guarded by `features/generated-guard.feature`).
+* **Tests**: the specs of `tests/recorder/` (format, secrets, coalescing, the stand-in recorder, the recorder, the converter, locators, the schedule-script importer, the three commands, the bridge's recorder
+  source, the settings) and `tests/recorder/generated` (the committed generated features, guarded byte-for-byte by `tests/recorder/examples.spec.ts`; that they run is proven by the consumer scenarios in ui-api).

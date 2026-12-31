@@ -1,4 +1,5 @@
 {
+  "bddOnly": false,
   "ignore": [
     {
       "rule": "ci-security-nonblocking",
@@ -14,16 +15,6 @@
     },
     {
       "rule": "sleep-promise",
-      "path": "features/steps/internal-core.ts",
-      "reason": "simulates async work to prove the clean-ups run one at a time; nothing waits for an application"
-    },
-    {
-      "rule": "sleep-promise",
-      "path": "features/steps/internal-desktop.ts",
-      "reason": "bridge timeouts and a bridge that closes its input: elapsed time is the thing under test"
-    },
-    {
-      "rule": "sleep-promise",
       "path": "tests/process/helpers.ts",
       "reason": "the interval of a bounded poll on a condition, not a fixed wait"
     },
@@ -34,7 +25,7 @@
     },
     {
       "rule": "serial-mode",
-      "path": "tests/recorder/support/checks/guard.checks.ts",
+      "path": "tests/recorder/examples.spec.ts",
       "reason": "only when SAS_UPDATE_EXAMPLES=1 rewrites the committed examples, which must not happen in parallel"
     }
   ]

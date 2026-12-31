@@ -14,33 +14,37 @@ npx automation-framework-audit --out /tmp/audit-sas --quiet      # no new high f
 ## Rules specific to this repo
 - **SAS Viya is out of scope.** Do not add Viya code here: the family's `api` and `ui` packages are for that.
 - **Order of preference: command line > COM > screens.** A new capability goes through the highest route that can do it; a screen-level test is only for tests about the screens.
-- **Every privileged step passes the policy gate.** A new driver operation must be classified (read, create, update, destructive) and name the object it changes; read `src/fixtures/guardAdapter.ts` for how the desktop layer's operations reach the policy, and add a case to the guard-adapter scenarios in `features/fixture-behaviour.feature`.
-- **A new setting is documented in the same change**: add it to `.env.example` (purpose, valid values, default, required, secret, where to find it) and to the README's "Configuration reference" table; the compliance scenarios in `features/framework-compliance.feature` fail otherwise. A secret also goes into `.env.local.example`. Read settings only through the shared `ConfigReader` (`loadEnv()`), never `process.env` directly.
-- **New behaviour is a scenario; new library code gets scenarios too.** A flow a person would recognise (a logon, a project run, a refusal by the policy) goes into `features/` as a scenario, in the folder whose settings it needs (`features/*.feature` on the stand-in, `production/`, `real/`); the library and the framework itself (a class, a converter, a documentation or portability guard) are tested by scenarios using the internal step vocabulary in `features/steps/` — this repo is BDD-only, there are no plain specs. This repo's own steps are in `features/support/`.
-- **A new Gherkin step is public API**: the vocabulary guard scenarios in `features/framework-compliance.feature` pin the list, and say so in `CHANGELOG.md`. Changing or removing one is a breaking change.
+- **Every privileged step passes the policy gate.** A new driver operation must be classified (read, create, update, destructive) and name the object it changes; read `src/fixtures/guardAdapter.ts` for how the desktop layer's operations reach the policy, and add a case to the guard-adapter specs (`tests/fixtures/guardAdapter.spec.ts`).
+- **A new setting is documented in the same change**: add it to `.env.example` (purpose, valid values, default, required, secret, where to find it) and to the README's "Configuration reference" table; the compliance specs (`tests/envDocs.spec.ts`, `tests/portability.spec.ts`) fail otherwise. A secret also goes into `.env.local.example`. Read settings only through the shared `ConfigReader` (`loadEnv()`), never `process.env` directly.
+- **New behaviour gets a plain unit spec; new consumer flows get a scenario in ui-api.** A function's own contract (a class, a converter, a documentation or portability guard) is tested by a plain `*.spec.ts` under `tests/`; a flow a person would recognise (a logon, a project run, a refusal by the policy) belongs as a scenario in `ui-api`'s `features/sas/`, whose steps import this package — see the utility-repo rule below.
+- **A new Gherkin step is public API**: `tests/bdd/vocabulary.spec.ts` pins the list, and say so in `CHANGELOG.md`. Changing or removing one is a breaking change.
 - **No sleeps.** Wait for the control or the state (the desktop layer and the assertions already poll). A test that expects a failure has a twin that expects success.
 - **After a reviewed change to `bridge/sas-desktop-bridge.ps1`** run `npm run bridge:hash` (the build does too) and commit the script and `src/desktop/bridgeHash.generated.ts` together; CI runs `npm run bridge:hash:check`.
 - **No secret in any file, log, step title or error.** Passwords are held in `Credentials` and typed through a flagged command; test passwords are made up per run (never a real one).
 
 Update `CHANGELOG.md`. This repo is in the chain `utils` -> `api`/`ui` -> `sas`: a change here is released as a new version and its consumers move to it.
 
-## BDD-only tests (family rule, decided 2026-12-20 — conversion in progress)
+## Utility repo: functions + unit tests (family rule, corrected 2026-12-29)
 
-This repo is one of the five BDD-only repos in the `referenced-automation-*` family
-(`api`, `ui`, `sap`, `sas`, `ui-api`): **every test in this repo must be a playwright-bdd
-test** — a `.feature` file plus step definitions (`features/`, `features/steps/`, `src/bdd/`
-or, in `sap`, `src/gui/steps.ts`). Plain Playwright `*.spec.ts` tests are not allowed here.
+This repo is one of the three **utility repos** in the `referenced-automation-*` family
+(`utils`, `sap`, `sas`): it ships functions (SAS desktop automation, the recorder and the
+converters) that the consumer repos import. **BDD features live only in the consumer
+repos** (`api`, `ui`, `ui-api`); SAP/SAS behaviour scenarios live in `ui-api`
+(`features/sas/`, steps importing this package). This repo has no `.feature` files of its
+own under test and no playwright-bdd wiring. Its utility status is declared explicitly
+(`"bddOnly": false` in `.framework-audit.json`).
 
-- New tests are written as scenarios from the start. Do not add a plain `*.spec.ts`.
-- Support code is not a test and is unaffected: `tests/support/**`, step definitions, and
-  (in `ui-api`) `tests/auth.setup.ts` stay as plain TypeScript.
-- Framework-internal behaviour is tested through scenarios too, using internal step
-  vocabulary — not by keeping a plain spec "just for the library".
-- Converters and recorders in this family must generate `.feature` + steps, never specs.
-- `referenced-automation-utils` is **exempt** from this rule: it is a pure utility repo
-  imported by the other projects and has no BDD. Do not "fix" that.
-- Transition: complete. The plain specs that existed when this rule was decided are
-  inventoried in `docs/BDD_CONVERSION.md` with a category, a target feature and the outcome
-  for every file; all of them are converted and the plain project is removed from
-  `playwright.config.ts` (only the three BDD projects remain). The utils audit rule
-  `bdd-plain-spec` fails if a plain spec reappears here.
+- New tests for this repo's own functions are plain Playwright `*.spec.ts` unit specs
+  under `tests/` (the model `utils` has always used). Do not add a `.feature` file here.
+- A behaviour that a *consumer* would exercise end-to-end belongs as a scenario in
+  `ui-api`, not as a spec here; a function's own contract belongs here as a unit spec.
+- The step vocabulary in `src/bdd/` is library code for consumers' step layers; it
+  stays, and `tests/bdd/vocabulary.spec.ts` pins its wording.
+- The converters still generate `.feature` files — that is their product, for consumers.
+  Their committed generated examples are guarded byte-for-byte by
+  `tests/recorder/examples.spec.ts` against the artefacts in
+  `tests/recorder/generated/`. The worked examples in `examples/*.feature` are
+  documentation, not tests.
+- History: this repo was converted to BDD-only on 2026-12-21 and relocated back on
+  2026-12-31; both are recorded in `docs/BDD_CONVERSION.md` (see the relocation
+  addendum there).
