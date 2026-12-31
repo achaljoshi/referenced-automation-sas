@@ -3,8 +3,6 @@ import { registerDataSteps } from '@automation/referenced-automation-ui';
 import { LogonGuard } from '../../src/core';
 import { SasEnterpriseGuide, SasEnterpriseGuideUi, SasManagementConsole, startFakeDesktop, FAKE_EG_PATH, FAKE_SMC_PATH, clearRejectedLogons, type FakeSasDesktopOptions } from '../../src/desktop';
 import { registerDesktopSteps, type DesktopStepFixtures } from '../../src/bdd';
-import { registerRealSteps } from '../../features/support/realSteps';
-import { registerSasSteps } from '../../features/support/sasSteps';
 import { CredentialSource, DesktopScenario, LogonHelper, registerSampleProject, sampleProgramName, sampleProjectPath } from '../../src/fixtures';
 import { reader, settingsFor, tempDir } from '../fixtures/support';
 
@@ -30,16 +28,8 @@ export function recordDataSteps(): RecordedStep[] {
   return steps;
 }
 
-/** This repository's own steps (features/support): the ones every folder of features/ shares, then the ones of features/real only. */
-export function recordProjectSteps(): { shared: RecordedStep[]; real: RecordedStep[] } {
-  const record = (register: (steps: Parameters<typeof registerSasSteps>[0]) => void): RecordedStep[] => {
-    const steps: RecordedStep[] = [];
-    const make = (keyword: RecordedStep['keyword']) => (pattern: string | RegExp, implementation: RecordedStep['implementation']) => void steps.push({ keyword, pattern: String(pattern), implementation });
-    register({ Given: make('Given'), When: make('When'), Then: make('Then') });
-    return steps;
-  };
-  return { shared: record(registerSasSteps), real: record(registerRealSteps) };
-}
+/** The fixtures object the rig hands to a step implementation (the same shape a consumer's runner builds). */
+export type StepRig = ReturnType<typeof stepRig>;
 
 /**
  * The steps of the vocabulary wired to the REAL desktop layer on the stand-in, with the fixtures a scenario would have. `step('I open the {string} plug-in', 'User Manager')`
@@ -98,6 +88,7 @@ export function stepRig(options: { desktop?: FakeSasDesktopOptions; values?: Rec
     guard,
     dir,
     steps,
+    fixtures,
     project: sampleProjectPath(run),
     program: (name: 'Program' | 'Summary') => sampleProgramName(run, name),
     /** Launch the console (and, with `loggedOn`, log it on) the way the fixtures do. */
@@ -112,7 +103,8 @@ export function stepRig(options: { desktop?: FakeSasDesktopOptions; values?: Rec
       return lazy.eg;
     },
     async openEgCom() {
-      lazy.egCom = await SasEnterpriseGuide.connect(session, {});
+      // the profile the fixtures would publish for the stand-in (SAS_EG_PROFILE is one of the stand-in's own values)
+      lazy.egCom = await SasEnterpriseGuide.connect(session, { config: settings.desktop, profile: fake.eg.options.profiles[0] });
       return lazy.egCom;
     },
     /** Runs the step registered under `"<Keyword> <pattern>"` (the way the vocabulary is written) with these arguments. */

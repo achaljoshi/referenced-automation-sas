@@ -27,11 +27,11 @@ export async function recordExample(which: 'smc' | 'eg'): Promise<Recording> {
   }
 }
 
-// The committed features carry the @generated tag: the bdd project's step file installs the recorder's stand-in extras for it
-// (the "New User..." and "Tip of the Day" dialogs the examples were recorded with).
+// The committed features carry the @generated tag: a consumer running them installs the recorder's stand-in extras for it
+// (the "New User..." and "Tip of the Day" dialogs the examples were recorded with), as ui-api's SAS steps do.
 const common: ConvertOptions = { tag: '@generated @sas-desktop' };
 
-/** The committed generated features: which recording, which options, and the files they are written to (under features/generated). */
+/** The committed generated features: which recording, which options, and the files they are written to (under tests/recorder/generated). */
 export const GENERATED = [
   { id: 'smc_create_user', recording: 'smc' as const, options: { ...common, expectText: ['AUTO_demo_user'], sourceName: 'examples/smc_create_user.sasrec.json', name: 'smc_create_user' } },
   { id: 'eg_run_project', recording: 'eg' as const, options: { ...common, expectText: ['PROCEDURE MEANS'], sourceName: 'examples/eg_run_project.sasrec.json', name: 'eg_run_project' } },

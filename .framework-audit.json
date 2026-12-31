@@ -34,7 +34,7 @@
     },
     {
       "rule": "serial-mode",
-      "path": "tests/recorder/support/checks/guard.checks.ts",
+      "path": "tests/recorder/examples.spec.ts",
       "reason": "only when SAS_UPDATE_EXAMPLES=1 rewrites the committed examples, which must not happen in parallel"
     }
   ]
