@@ -1,7 +1,7 @@
 # EXAMPLE 2 - SAS Enterprise Guide by COM: open a project, run it, read the log, export the results. THIS is the first way to drive
 # Enterprise Guide: no window is clicked, no desktop has to be visible, and it is faster and steadier than the screens (example 3).
 #
-#     npm run try:simulator -- 02_
+#     Documentation - this example runs in a consumer repo (ui-api, features/sas) on the stand-in desktop; see examples/README.md
 #
 # The settings the example relies on - every one is explained in .env.example:
 #   SAS_DESKTOP_SIMULATOR   true = the built-in stand-in desktop with a fake Enterprise Guide object model (features/steps/fixtures.ts forces it)

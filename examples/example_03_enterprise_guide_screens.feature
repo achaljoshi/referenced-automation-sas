@@ -2,7 +2,7 @@
 # Enterprise Guide (example 2, COM, is the first): use it only for tests ABOUT Enterprise Guide's screens, and keep them few. They
 # are slower, break when a screen changes and need an unlocked interactive desktop.
 #
-#     npm run try:simulator -- 03_
+#     Documentation - this example runs in a consumer repo (ui-api, features/sas) on the stand-in desktop; see examples/README.md
 #
 # The settings the example relies on - every one is explained in .env.example:
 #   SAS_DESKTOP_SIMULATOR   true = the built-in stand-in desktop with a fake Enterprise Guide window (features/steps/fixtures.ts forces it)

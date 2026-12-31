@@ -1,6 +1,6 @@
 # EXAMPLE 1 - SAS Management Console: log on, open the User Manager, find a user. Read it top to bottom, then copy the parts you need.
 #
-#     npm run try:simulator -- 01_
+#     Documentation - this example runs in a consumer repo (ui-api, features/sas) on the stand-in desktop; see examples/README.md
 #
 # SAS Management Console is a Java Swing program. Its screens are the LAST resort of this framework (a command line or a metadata call is
 # faster and does not need a window): use this layer for tests ABOUT the console - is it usable, does the User Manager list who it should -
@@ -8,7 +8,7 @@
 # the desktop must be unlocked: `npm run doctor` checks both.
 #
 # The settings the example relies on - every one is explained in .env.example (what it is for, valid values, default, where to find it):
-#   SAS_DESKTOP_SIMULATOR   true = run on the built-in stand-in desktop (what `npm run try:simulator` sets; features/steps/fixtures.ts also forces it)
+#   SAS_DESKTOP_SIMULATOR   true = run on the built-in stand-in desktop (what a consumer's stand-in run sets; the consumer's SAS test also forces it)
 #   SAS_SMC_PATH            the full path of sasmc.exe: with it the fixture LAUNCHES the console (SAS_APP_MODE=launch / auto)
 #   SAS_APP_MODE            launch | attach | auto: attach = use a console that is already open and never close it
 #   SAS_SMC_PROFILE         the metadata profile chosen in the console's connection dialog, spelled as the dialog lists it

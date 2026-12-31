@@ -111,7 +111,7 @@ build:
     - npm ci
     - npm run build
     - npm run lint
-    # type-checks tests, features' steps and scripts too (the build only compiles src/)
+    # type-checks tests and scripts too (the build only compiles src/)
     - npm run typecheck
     # the PowerShell bridge must be the script whose SHA-256 is pinned in src/desktop/bridgeHash.generated.ts
     - npm run bridge:hash:check
@@ -125,16 +125,15 @@ test:
   needs: ["build"]
   script:
     - npm ci
-    # The checks meant for a REAL machine (features/real) run here against the stand-in desktop, so they cannot rot unnoticed. Without
+    # The checks meant for a REAL machine (tests/real) run here against the stand-in desktop, so they cannot rot unnoticed. Without
     # SAS_DESKTOP_SIMULATOR they are skipped on this image. They run BEFORE the main run because every Playwright run empties
     # test-results: the artifacts below must come from the main run.
     - SAS_DESKTOP_SIMULATOR=true npm run test:conformance
-    - SAS_DESKTOP_SIMULATOR=true npm run test:real-smoke
-    # The three samples (features/real/sample_*.feature; run-real.js generates the Gherkin first) the same way. `node --version` stands in for "a command that only prints something".
-    - SAS_DESKTOP_SIMULATOR=true SAS_SAMPLE_TOOL="$(command -v node)" SAS_SAMPLE_TOOL_ARGS=--version SAS_SAMPLE_TOOL_EXPECT='^v[0-9]+\.' npm run test:real-samples
-    # `bddgen` first (the Gherkin features only exist as tests after it), then every test on the stand-in desktop (the examples, the
-    # sample features, the fixtures, the policy), then scripts/min-executed.js: the job FAILS when fewer tests executed than expected
-    # and prints how many were skipped and why (a run that discovers tests but skips them all is not evidence of anything).
+    # (The opt-in real-programme smoke and sample scenarios are Gherkin and live in ui-api now - features/sas/real - so that
+    # repository's pipeline exercises them, not this one.)
+    # Every test on the stand-in desktop (the fixtures, the policy, the recorder), then scripts/min-executed.js: the job FAILS
+    # when fewer tests executed than expected and prints how many were skipped and why (a run that discovers tests but skips
+    # them all is not evidence of anything).
     - npm run test:ci
   artifacts:
     when: always
@@ -184,59 +183,16 @@ sas-desktop-conformance:
       - logs/
     expire_in: 30 days
 
-# The read-only smoke scenarios of the real programs (features/real/smoke.feature): log on, look, leave. They need the logins as masked
-# CI variables. A rejected logon is typed once and then refused by the logon guard (the marker is .sas-state/logon-failed.json:
-# cache that folder between pipelines if re-runs should be stopped too), so a wrong password cannot lock the account by retrying.
-sas-desktop-smoke:
-  stage: test
-  needs: ["build"]
-  when: manual
-  allow_failure: true
-  tags:
-    - sas-desktop-windows   # PLACEHOLDER - rename to your Windows runner's tag
-  before_script: []
-  script:
-    - if ($env:NPM_REGISTRY_URL) { npm config set registry $env:NPM_REGISTRY_URL }
-    - npm ci
-    - npm run build
-    - npm run doctor
-    - npm run test:real-smoke
-  artifacts:
-    when: always
-    paths:
-      - test-results/
-      - logs/
-    expire_in: 30 days
+# The read-only smoke and sample scenarios of the real programs (log on, look, leave; the command-line, Management Console and
+# Enterprise Guide samples) are Gherkin and live in ui-api now (features/sas/real, run there with test:sas-real-smoke /
+# test:sas-real-samples): the manual Windows jobs for them belong to that repository's pipeline, not this one.
 
-# The three read-only samples (features/real/sample_*.feature: command line, Management Console, Enterprise Guide). Point them at your installation
-# with CI/CD variables (README, "Sample tests for a machine with SAS"): SAS_SAMPLE_TOOL (+ _ARGS, _EXPECT), SAS_SAMPLE_SMC_USER, SAS_SAMPLE_EG_PROJECT, and
-# the logins and program paths of sas-desktop-smoke. They change nothing on SAS. Run conformance first.
-sas-desktop-samples:
-  stage: test
-  needs: ["build"]
-  when: manual
-  allow_failure: true
-  tags:
-    - sas-desktop-windows   # PLACEHOLDER - rename to your Windows runner's tag
-  before_script: []
-  script:
-    - if ($env:NPM_REGISTRY_URL) { npm config set registry $env:NPM_REGISTRY_URL }
-    - npm ci
-    - npm run build
-    - npm run doctor
-    - npm run test:real-samples
-  artifacts:
-    when: always
-    paths:
-      - test-results/
-      - logs/
-    expire_in: 30 days
 
 # ---- The same suite on Windows and macOS (manual templates) ----
 #
 # The `test` job above runs the whole suite on Linux. These two run it on the other systems the package supports (docs/PLATFORMS.md), so a
 # change that works on Linux but not on Windows is seen. NOT VERIFIED: replace the placeholder tags with your runners' tags first. They
-# run against the stand-in desktop: the tests of the real programs (features/real) are opt-in, so these jobs never open SAS or type a login,
+# run against the stand-in desktop: the tests of the real programs (tests/real) are opt-in, so these jobs never open SAS or type a login,
 # even on a runner that has it installed (that is what the two manual jobs above are for).
 test-windows:
   stage: test

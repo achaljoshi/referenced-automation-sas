@@ -1,7 +1,7 @@
 # EXAMPLE 4 - what the safety policy does when a test steps outside its rules. Every step of every driver passes the policy and leaves
 # a line in the audit log; a refusal changes nothing in SAS. Read docs/SECURITY.md for the rules.
 #
-#     npm run try:simulator -- 04_
+#     Documentation - this example runs in a consumer repo (ui-api, features/sas) on the stand-in desktop; see examples/README.md
 #
 # The settings it relies on (all in .env.example):
 #   SAS_DESKTOP_SIMULATOR   true = the built-in stand-in desktop (features/steps/fixtures.ts forces it)
